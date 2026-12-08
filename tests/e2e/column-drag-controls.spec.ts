@@ -6,7 +6,7 @@ test.describe('Column drag into hidden controls', () => {
   test('opens on title-bar entry without interrupting the drop into Group', async ({ page }) => {
     await gotoHarness(page, 'default', { mode: 'default' });
 
-    const header = page.getByRole('columnheader', { name: /Sort by Department/ });
+    const header = page.getByRole('columnheader', { name: 'Department', exact: true });
     const titleBar = page.locator('.wcdv-title-bar');
     const groupDropZone = page.getByRole('group', { name: 'Group' });
     const headerTop = await header.evaluate((element) => element.getBoundingClientRect().top);

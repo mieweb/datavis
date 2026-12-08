@@ -7,9 +7,6 @@ const meta: Meta<typeof DataVisNitroGraph> = {
   component: DataVisNitroGraph,
   parameters: {
     layout: 'fullscreen',
-    a11y: {
-      disable: true,
-    },
     docs: {
       description: {
         component: `### What it's for
@@ -41,7 +38,7 @@ Charting the same record set a NITRO grid shows. Wraps \`@mieweb/datavis\`'s \`G
 
 ### Limitations
 
-- Same accessibility caveats as the grid: the engine's SVG/DOM is not screen-reader friendly and automated a11y checks are disabled here. Pair charts with a grid or a textual summary of the numbers.
+- Chart SVGs don't convey the plotted values to screen readers. Pair charts with a grid or a textual summary of the numbers.
 - Colours come from the DataVis scheme, which follows brand and dark mode; individual series colours are not brand tokens.
 - \`@mieweb/datavis\` is bundled into the \`@mieweb/ui/datavis\` entry and \`datavis-ace\` ships as a dependency of \`@mieweb/ui\`; charts are only available from that entry, so apps without grids/charts do not pay for it.`,
       },

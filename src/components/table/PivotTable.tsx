@@ -11,6 +11,7 @@ import { findSort } from './types';
 import { useIsConstrained, useViewportSticky } from './useAutoHeight';
 import { useTranslation } from 'react-i18next';
 import { SortIndicator } from './SortIndicator';
+import { useGridNavigation } from './useGridNavigation';
 
 // ───────────────────────────────────────────────────────────
 // Types
@@ -129,12 +130,20 @@ export function PivotTable({
     if (el) setContainerScrolled(el.scrollTop > 0);
   }, []);
 
+  const gridRef = useRef<HTMLTableElement>(null);
+  const gridNavProps = useGridNavigation(gridRef, { enabled: features.keyboardNav !== false });
+  // Header rows come first (two when there are aggregate sub-headers); the
+  // empty-state message occupies one body row.
+  const headerRowCount = aggFunctions.length > 1 ? 2 : 1;
+  const ariaRowCount = headerRowCount + Math.max(rowVals.length, 1) + (totalRow ? 1 : 0);
+  const colScope = aggFunctions.length > 1 ? 'colgroup' : 'col';
+
   return (
     <div
       className={`wcdv-pivot-table flex flex-col flex-1 min-h-0 ${className}`}
     >
       <div ref={scrollRef} className={`flex-1 min-h-0 overflow-x-auto${isConstrained ? ' overflow-y-auto' : ''}`} onScroll={handleScroll}>
-        <table className="w-full border-collapse" role="grid" aria-colcount={rowColumns.length + pivotHeaders.length + (showTotalCol ? aggFunctions.length : 0)} aria-rowcount={rowVals.length + 1}>
+        <table ref={gridRef} className="w-full border-collapse" role="grid" aria-colcount={rowColumns.length + pivotHeaders.length + (showTotalCol ? aggFunctions.length : 0)} aria-rowcount={ariaRowCount} {...gridNavProps}>
           <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('CONTROL.PIVOT') }) || 'Data table: Pivot'}</caption>
           {/* Header row 1: column value groups */}
           <thead
@@ -145,7 +154,7 @@ export function PivotTable({
             }
           >
             {/* Top header: row field labels + column value spans */}
-            <tr>
+            <tr aria-rowindex={1}>
               {rowColumns.map((col) => {
                 const sortInfo = findSort(sorts, col.field);
                 return (
@@ -175,6 +184,7 @@ export function PivotTable({
                   key={String(colVal)}
                   className="border-b border-r border-border bg-primary-50 dark:bg-primary-900/30 px-2 py-1 text-center text-xs font-semibold text-primary-700 dark:text-primary-300"
                   colSpan={aggFunctions.length}
+                  scope={colScope}
                 >
                   {String(colVal)}
                 </th>
@@ -183,6 +193,7 @@ export function PivotTable({
                 <th
                   className="border-b border-r border-border bg-muted px-2 py-1 text-center text-xs font-semibold text-foreground"
                   colSpan={aggFunctions.length}
+                  scope={colScope}
                 >
                   {t('TABLE.TOTAL') || 'Total'}
                 </th>
@@ -191,12 +202,13 @@ export function PivotTable({
 
             {/* Sub-header: aggregate function names (if multiple) */}
             {aggFunctions.length > 1 && (
-              <tr>
+              <tr aria-rowindex={2}>
                 {colVals.map((colVal) =>
                   aggFunctions.map((fn) => (
                     <th
                       key={`${colVal}_${fn}`}
                       className="border-b border-r border-border bg-primary-50/50 dark:bg-primary-900/20 px-2 py-1 text-center text-xs text-primary-600 dark:text-primary-400"
+                      scope="col"
                     >
                       {fn}
                     </th>
@@ -207,6 +219,7 @@ export function PivotTable({
                     <th
                       key={`total_${fn}`}
                       className="border-b border-r border-border bg-muted px-2 py-1 text-center text-xs text-muted-foreground"
+                      scope="col"
                     >
                       {fn}
                     </th>
@@ -218,7 +231,7 @@ export function PivotTable({
           {/* Body: one row per row-value combination */}
           <tbody>
             {rowVals.length === 0 ? (
-              <tr>
+              <tr aria-rowindex={headerRowCount + 1}>
                 <td
                   colSpan={
                     rowColumns.length +
@@ -242,7 +255,7 @@ export function PivotTable({
                     key={rowIdx}
                     className={`wcdv-tr border-b border-border transition-colors hover:bg-muted ${zebraClass}`}
                     role="row"
-                    aria-rowindex={rowIdx + 2}
+                    aria-rowindex={rowIdx + headerRowCount + 1}
                   >
                     {/* Row value cells */}
                     {rowColumns.map((col) => (
@@ -305,14 +318,16 @@ export function PivotTable({
 
             {/* Total row */}
             {totalRow && (
-              <tr className="bg-muted font-semibold border-t-2 border-border">
+              <tr className="bg-muted font-semibold border-t-2 border-border" aria-rowindex={ariaRowCount}>
                 {rowColumns.map((col, idx) => (
-                  <td
+                  <th
                     key={col.field}
-                    className="border-r border-border px-2 py-1 text-sm"
+                    className="border-r border-border px-2 py-1 text-left text-sm"
+                    role="rowheader"
+                    scope="row"
                   >
                     {idx === 0 ? t('TABLE.TOTAL') || 'Total' : ''}
-                  </td>
+                  </th>
                 ))}
                 {colVals.map((colVal, colIdx) =>
                   aggFunctions.map((fn) => (

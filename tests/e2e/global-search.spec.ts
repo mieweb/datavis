@@ -55,7 +55,7 @@ test.describe('Plain-mode global search', () => {
     await expect(page.getByTestId('global-search-count')).toHaveText('2 rows');
     const revisionBeforeHide = (await getState(page)).revision;
 
-    await page.getByRole('columnheader', { name: /Sort by Manager/ }).click({ button: 'right' });
+    await page.getByRole('columnheader', { name: 'Manager', exact: true }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Hide Column' }).click();
 
     await expect(page.getByTestId('global-search-count')).toHaveText('1 row');

@@ -5,9 +5,14 @@
  * positioned at the cursor via a portal.
  *
  * Supports nested submenus (one level) and checked items.
+ *
+ * Keyboard: focus moves to the first item on open; ArrowUp/ArrowDown,
+ * Home/End move between items; ArrowRight opens a submenu and ArrowLeft or
+ * Escape closes it; Escape or Tab closes the menu and focus returns to the
+ * element that opened it (e.g. a grid header cell via Shift+F10).
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import type { ContextMenuItem } from './types';
 import { useTranslation } from 'react-i18next';
 import { ChevronGlyphIcon, DisclosureButton, MenuAction } from '../ui';
@@ -23,6 +28,14 @@ export interface HeaderContextMenuProps {
   onClose: () => void;
 }
 
+/** Enabled items of `menu` itself (not of a nested submenu). */
+function menuItems(menu: HTMLElement | null): HTMLElement[] {
+  if (!menu) return [];
+  return Array.from(
+    menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]'),
+  ).filter((item) => item.closest('[role="menu"]') === menu && !item.hasAttribute('disabled'));
+}
+
 export function HeaderContextMenu({
   open,
   position,
@@ -35,6 +48,85 @@ export function HeaderContextMenu({
 
   // Reset submenu when menu opens/closes
   useEffect(() => { if (!open) setOpenSub(null); }, [open]);
+
+  // Move focus into the menu on open and hand it back to the opener on close.
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    const menu = menuRef.current;
+    menuItems(menu)[0]?.focus();
+    return () => {
+      const opener = returnFocusRef.current;
+      const active = document.activeElement;
+      const focusLost = !active || active === document.body || Boolean(menu?.contains(active));
+      if (opener?.isConnected && focusLost) opener.focus();
+    };
+  }, [open]);
+
+  // Focus the first submenu item after keyboard-opening a submenu.
+  const focusSubOnOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!openSub || !focusSubOnOpen.current) return;
+    focusSubOnOpen.current = false;
+    const sub = menuRef.current?.querySelector<HTMLElement>('[role="menu"]');
+    menuItems(sub ?? null)[0]?.focus();
+  }, [openSub]);
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    const inSub = target.parentElement?.closest('[role="menu"]') !== menuRef.current;
+    const currentMenu = target.closest<HTMLElement>('[role="menu"]');
+    const list = menuItems(currentMenu);
+    const index = list.indexOf(target);
+    const focusAt = (i: number) => list[(i + list.length) % list.length]?.focus();
+    const parentItem = () =>
+      currentMenu?.parentElement?.querySelector<HTMLElement>(':scope > [aria-haspopup="menu"]');
+
+    switch (e.key) {
+      case 'ArrowDown':
+        e.preventDefault();
+        focusAt(index + 1);
+        break;
+      case 'ArrowUp':
+        e.preventDefault();
+        focusAt(index - 1);
+        break;
+      case 'Home':
+        e.preventDefault();
+        focusAt(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        focusAt(list.length - 1);
+        break;
+      case 'ArrowRight':
+        if (target.getAttribute('aria-haspopup') === 'menu') {
+          e.preventDefault();
+          if (target.getAttribute('aria-expanded') === 'true') {
+            menuItems(target.parentElement?.querySelector<HTMLElement>('[role="menu"]') ?? null)[0]?.focus();
+          } else {
+            focusSubOnOpen.current = true;
+            target.click();
+          }
+        }
+        break;
+      case 'ArrowLeft':
+      case 'Escape':
+        if (inSub) {
+          e.preventDefault();
+          e.stopPropagation();
+          const parent = parentItem();
+          setOpenSub(null);
+          parent?.focus();
+        }
+        break;
+      case 'Tab':
+        e.preventDefault();
+        onClose();
+        break;
+    }
+  };
 
   // Close on click outside or Escape
   useEffect(() => {
@@ -78,6 +170,8 @@ export function HeaderContextMenu({
       style={{ left: adjusted.x, top: adjusted.y }}
       role="menu"
       aria-label={t('TABLE.COLUMN_OPTIONS') || 'Column options'}
+      tabIndex={-1}
+      onKeyDown={handleMenuKeyDown}
     >
       {items.map((item, idx) => {
         if (item.separator) {

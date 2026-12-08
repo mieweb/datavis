@@ -243,7 +243,6 @@ const meta: Meta<typeof DataVisNitroGrid> = {
   tags: ['autodocs', 'scope:general-purpose', 'maturity:stable'],
   parameters: {
     layout: 'fullscreen',
-    a11y: { disable: true },
     docs: {
       description: {
         component:

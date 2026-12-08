@@ -7,7 +7,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Right-click the "Name" column header to open context menu
-    const nameHeader = page.getByRole('columnheader', { name: /Sort by Name/ });
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
     await nameHeader.click({ button: 'right' });
 
     // Click "Pin Column"
@@ -26,7 +26,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Pin the "Name" column first
-    const nameHeader = page.getByRole('columnheader', { name: /Sort by Name/ });
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
     await nameHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
@@ -52,12 +52,12 @@ test.describe('Column Pinning', () => {
     await page.getByRole('tab', { name: /Wide/ }).click();
 
     // Pin the "ID" column
-    const idHeader = page.getByRole('columnheader', { name: /Sort by ID/ });
+    const idHeader = page.getByRole('columnheader', { name: 'ID', exact: true });
     await idHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
     // Pin the "First Name" column
-    const fnHeader = page.getByRole('columnheader', { name: /Sort by First Name/ });
+    const fnHeader = page.getByRole('columnheader', { name: 'First Name', exact: true });
     await fnHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
@@ -82,7 +82,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Pin "Name" column
-    const nameHeader = page.getByRole('columnheader', { name: /Sort by Name/ });
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
     await nameHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
@@ -99,7 +99,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Pin "Name" column first
-    const nameHeader = page.getByRole('columnheader', { name: /Sort by Name/ });
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
     await nameHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
@@ -121,7 +121,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Pin "ID" column
-    const idHeader = page.getByRole('columnheader', { name: /Sort by ID/ });
+    const idHeader = page.getByRole('columnheader', { name: 'ID', exact: true });
     await idHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 
@@ -142,7 +142,7 @@ test.describe('Column Pinning', () => {
     await gotoHarness(page, 'default');
 
     // Pin "Name" column (it will move to first position)
-    const nameHeader = page.getByRole('columnheader', { name: /Sort by Name/ });
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
     await nameHeader.click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Pin Column' }).click();
 

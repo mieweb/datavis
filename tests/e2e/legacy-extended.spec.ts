@@ -58,12 +58,8 @@ test.describe('Legacy Extended Ports', () => {
       elements.map((element) => element.textContent?.replace(/↕|↑|↓/g, '').trim()).filter(Boolean),
     );
 
-    const nameHeader = page.locator('th').filter({
-      has: page.getByRole('button', { name: 'Sort by Name', exact: true }),
-    }).first();
-    const managerHeader = page.locator('th').filter({
-      has: page.getByRole('button', { name: 'Sort by Manager', exact: true }),
-    }).first();
+    const nameHeader = page.getByRole('columnheader', { name: 'Name', exact: true });
+    const managerHeader = page.getByRole('columnheader', { name: 'Manager', exact: true });
 
     const before = await headerTexts();
     const sourceBox = await nameHeader.boundingBox();

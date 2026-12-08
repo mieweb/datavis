@@ -13,6 +13,7 @@ import { useIsConstrained, useViewportSticky } from './useAutoHeight';
 import { useTranslation } from 'react-i18next';
 import { getAggregateValueForField } from './format-cell';
 import { SortIndicator } from './SortIndicator';
+import { useGridNavigation } from './useGridNavigation';
 
 // ───────────────────────────────────────────────────────────
 // Types
@@ -96,12 +97,17 @@ export function GroupSummaryTable({
     if (el) setContainerScrolled(el.scrollTop > 0);
   }, []);
 
+  const gridRef = useRef<HTMLTableElement>(null);
+  const gridNavProps = useGridNavigation(gridRef, { enabled: features.keyboardNav !== false });
+  // Header row is row 1; the empty-state message occupies one body row.
+  const ariaRowCount = 1 + Math.max(groupOrder.length, 1) + (showTotalRow ? 1 : 0);
+
   return (
     <div
       className={`wcdv-group-summary-table flex flex-col flex-1 min-h-0 ${className}`}
     >
       <div ref={scrollRef} className={`flex-1 min-h-0 overflow-x-auto${isConstrained ? ' overflow-y-auto' : ''}`} onScroll={handleScroll}>
-        <table className="w-full border-collapse" role="grid" aria-colcount={summaryColumns.length} aria-rowcount={groupOrder.length + (showTotalRow ? 1 : 0)}>
+        <table ref={gridRef} className="w-full border-collapse" role="grid" aria-colcount={summaryColumns.length} aria-rowcount={ariaRowCount} {...gridNavProps}>
           <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.GROUP.MODE.SUMMARY') }) || 'Data table: Summary'}</caption>
           {/* Header */}
           <thead
@@ -111,7 +117,7 @@ export function GroupSummaryTable({
                 : ''
             }
           >
-            <tr>
+            <tr aria-rowindex={1}>
               {summaryColumns.map((col) => {
                 const sortInfo = findSort(sorts, col.field);
                 return (
@@ -151,7 +157,7 @@ export function GroupSummaryTable({
           {/* Body: one row per group */}
           <tbody>
             {groupOrder.length === 0 ? (
-              <tr>
+              <tr aria-rowindex={2}>
                 <td
                   colSpan={summaryColumns.length}
                   className="px-4 py-8 text-center text-sm text-muted-foreground"
@@ -219,7 +225,7 @@ export function GroupSummaryTable({
 
             {/* Total row */}
             {showTotalRow && (
-              <tr className="bg-muted font-semibold border-t-2 border-border">
+              <tr className="bg-muted font-semibold border-t-2 border-border" aria-rowindex={ariaRowCount}>
                 {summaryColumns.map((col, idx) => (
                   <td
                     key={col.field}

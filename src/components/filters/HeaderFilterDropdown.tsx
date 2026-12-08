@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 import { IconButton, SettingsIcon, CloseGlyphIcon } from '../ui';
 import { useFilterContext } from './FilterContext';
 import { FilterWidget } from './FilterBar';
+import { GRID_FILTER_TRIGGER_ATTR } from '../table/useGridNavigation';
 
 export interface HeaderFilterDropdownProps {
   /** Field name to filter on */
@@ -91,6 +92,38 @@ export function HeaderFilterDropdown({
     setOpen(next);
   }, []);
 
+  // When the popup closes and focus was inside it, return focus to the
+  // header cell (or the funnel) so keyboard users keep their place.
+  const wasOpenRef = useRef(false);
+  const portalRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (open) {
+      wasOpenRef.current = true;
+      // The searchable checklist focuses its own search box; other filter
+      // widgets need focus moved into the popup explicitly.
+      const frame = requestAnimationFrame(() => {
+        // The Dropdown renders its content in its own portal; find it via aria-controls.
+        const controls = portalRef.current?.querySelector('[aria-controls]')?.getAttribute('aria-controls');
+        const root = controls ? document.getElementById(controls) : null;
+        const active = document.activeElement;
+        const stillOnHeader =
+          !active || active === document.body || Boolean(anchorRef.current?.closest('th')?.contains(active));
+        if (!root || !stillOnHeader) return;
+        const field =
+          root.querySelector<HTMLElement>('input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [role="combobox"]') ??
+          root.querySelector<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        field?.focus();
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!wasOpenRef.current) return;
+    wasOpenRef.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    const anchor = anchorRef.current;
+    (anchor?.closest<HTMLElement>('th[tabindex]') ?? anchor)?.focus({ preventScroll: true });
+  }, [open]);
+
   const fieldSpec = filterCtx?.filterSpec?.[field];
   const config = filterCtx?.getFilterConfig?.(field);
   // The $in value checklist only makes sense for text columns; other types
@@ -116,6 +149,7 @@ export function HeaderFilterDropdown({
       type="button"
       className="wcdv-header-filter-trigger inline-flex h-5 w-5 shrink-0 items-center justify-center rounded"
       tabIndex={-1}
+      {...{ [GRID_FILTER_TRIGGER_ATTR]: '' }}
       onClick={(e) => {
         e.stopPropagation();
         toggleOpen();
@@ -224,6 +258,7 @@ export function HeaderFilterDropdown({
       {open && anchorPos &&
         createPortal(
           <div
+            ref={portalRef}
             className="wcdv-header-filter-portal fixed z-50"
             style={{ top: anchorPos.top, left: anchorPos.left }}
           >

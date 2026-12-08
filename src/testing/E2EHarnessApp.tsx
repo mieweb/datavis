@@ -550,7 +550,11 @@ function HarnessGrid({
     activeColumn: null,
   });
   const tableDef = useMemo(
-    () => ({ groupMode: 'detail' as const, whenGroup: { showTotalRow: true, showExpandedGroups: true, pinRowvals: false } }),
+    () => ({
+      // `?groupMode=summary` lets specs exercise the group-summary renderer.
+      groupMode: (new URLSearchParams(window.location.search).get('groupMode') === 'summary' ? 'summary' : 'detail') as 'summary' | 'detail',
+      whenGroup: { showTotalRow: true, showExpandedGroups: true, pinRowvals: false },
+    }),
     [],
   );
   const groupFnDefs = useMemo(() => getBuiltinGroupFunctions(demoTrans), []);

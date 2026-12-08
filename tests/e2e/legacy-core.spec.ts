@@ -91,16 +91,18 @@ test.describe('Legacy Core Ports', () => {
     await expect.poll(async () => (await getState(page)).selectedRows).toEqual([0]);
   });
 
-  test('active-row.js: keyboard navigation wraps from first to last row', async ({ page }) => {
+  test('active-row.js: keyboard navigation moves the active row', async ({ page }) => {
     await gotoHarness(page, 'default');
 
-    const table = page.locator('.wcdv-plain-table [role="grid"][tabindex="0"]');
-    await table.focus();
+    // The grid is one Tab stop (the active cell); arrows move between rows.
+    await page.locator('.wcdv-plain-table [role="grid"] [tabindex="0"]').focus();
     await page.keyboard.press('ArrowDown');
     await expect.poll(async () => (await getState(page)).selectedRows).toEqual([0]);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await getState(page)).selectedRows).toEqual([1]);
 
     await page.keyboard.press('ArrowUp');
-    await expect.poll(async () => (await getState(page)).selectedRows).toEqual([7]);
+    await expect.poll(async () => (await getState(page)).selectedRows).toEqual([0]);
   });
 
   test('number-format-str.js: numeric cells retain locale grouping separators', async ({ page }) => {

@@ -59,12 +59,6 @@ const meta: Meta<typeof DataVisNitroGrid> = {
   component: DataVisNitroGrid,
   parameters: {
     layout: 'fullscreen',
-    // DataVis NITRO is a third-party charting/grid library (datavis/wcdatavis-lib)
-    // whose internal DOM renders invalid ARIA attributes, nested interactive elements,
-    // and non-conforming contrast ratios that we cannot fix without upstream changes.
-    a11y: {
-      disable: true,
-    },
     docs: {
       description: {
         component: `> **Tables and data grids start with DataVis NITRO.** Use \`Table\` only for a few static rows the user will not sort, filter, page or export. Never hand-roll grid features on a plain table; \`AGGrid\` is deprecated.
@@ -105,7 +99,7 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 
 ### Limitations
 
-- **Accessibility:** the engine's DOM emits invalid ARIA attributes, nested interactive elements and some non-conforming contrast; automated a11y checks are disabled for this page. Provide a keyboard-reachable alternative for critical actions until upstream fixes land.
+- **Keyboard:** each table (plain, grouped and pivot) follows the WAI-ARIA grid pattern and is a single Tab stop. Arrow keys (or \`j\`/\`k\`) move between cells; Home/End and Ctrl+Home/End jump to row or grid ends; PageUp/PageDown move a page of rows. On a header, Enter sorts (Shift+Enter adds to the sort), Alt+ArrowDown opens the column filter and Shift+F10 the column menu. On a row, Enter drills down, activates the row or enters the cell's control, and Space toggles the row checkbox or group. F2 moves into a cell's controls; Escape returns to the cell. Controls you render with \`formatCell\` stay in the Tab order, so keep each row's actions in one cell.
 - **Theming:** the grid follows the active brand and dark mode through the DataVis colour scheme; per-cell styling goes through \`formatCell\`.
 - **\`formatCell\` must return the value itself for columns it does not handle** — returning \`undefined\` blanks the cell.
 - Saved perspectives persist in \`localStorage\` only on trusted workstations; public kiosks keep them in memory until refresh.

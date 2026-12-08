@@ -39,4 +39,4 @@ export { ColumnDropProvider, useColumnDrop, type ColumnDropContextValue } from '
 // Hooks
 export { useColumnResize } from './useColumnResize';
 export { useColumnReorder } from './useColumnReorder';
-export { useKeyboardNav } from './useKeyboardNav';
+export { useGridNavigation, type UseGridNavigationOptions } from './useGridNavigation';

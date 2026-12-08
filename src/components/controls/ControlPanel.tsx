@@ -209,7 +209,7 @@ export function ControlPanel({
   );
 
   return (
-    <aside
+    <section
       className="wcdv-control-panel border-b border-border bg-muted"
       aria-label={t('CONTROL.PANEL_LABEL') || 'Data controls'}
     >
@@ -273,6 +273,6 @@ export function ControlPanel({
           />
         </div>
       </DndContext>
-    </aside>
+    </section>
   );
 }

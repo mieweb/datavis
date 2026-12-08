@@ -10,7 +10,7 @@
  * - Sticky headers (CSS sticky)
  * - Context menu on right-click
  * - Sort icons + click-to-sort
- * - Keyboard navigation (j/k, arrow keys)
+ * - Keyboard grid navigation (see useGridNavigation)
  * - Row selection (click, shift-click)
  * - Show more / limit
  * - Zebra striping
@@ -32,7 +32,7 @@ import type {
 import { findSort } from './types';
 import { useRowSelection } from './useRowSelection';
 import { useColumnResize } from './useColumnResize';
-import { useKeyboardNav } from './useKeyboardNav';
+import { GRID_FILTER_TRIGGER_ATTR, useGridNavigation } from './useGridNavigation';
 import { useIsConstrained } from './useAutoHeight';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { useFilterContext } from '../filters/FilterContext';
@@ -71,6 +71,9 @@ function FilterIcon({ active }: { active?: boolean }) {
 /** Which side of a target header the dragged column would be inserted */
 type InsertSide = 'before' | 'after';
 
+/** Pixels per ArrowLeft/ArrowRight press on a focused resize handle */
+const RESIZE_STEP = 10;
+
 interface HeaderCellProps {
   column: TableColumn;
   sortDir?: SortDirection;
@@ -91,6 +94,8 @@ interface HeaderCellProps {
     width: number,
     event: React.MouseEvent,
   ) => void;
+  /** Set the column width directly (keyboard resizing) */
+  onResize?: (field: string, width: number) => void;
   onContextMenu?: (field: string, event: React.MouseEvent) => void;
   /** Which side to show the insertion indicator on, if any */
   insertIndicator?: InsertSide | null;
@@ -113,6 +118,7 @@ function HeaderCell({
   onFilterClick,
   onSort,
   onResizeStart,
+  onResize,
   onContextMenu,
   insertIndicator,
   onHeaderDragStart,
@@ -164,6 +170,9 @@ function HeaderCell({
       onDragEnd={() => onHeaderDragEnd?.()}
       className={`wcdv-th relative select-none border-b border-r border-border bg-muted px-2 py-1 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground cursor-grab active:cursor-grabbing${isLastPinned ? ' wcdv-pin-separator' : ''}`}
       scope="col"
+      // Name the header by its column only; the sort/filter controls inside
+      // would otherwise be folded into every announcement of the column.
+      aria-label={column.header}
       aria-sort={
         sortDir === 'asc'
           ? 'ascending'
@@ -189,7 +198,6 @@ function HeaderCell({
           className="flex h-auto flex-1 min-w-0 items-center justify-start gap-0.5 bg-transparent p-0 text-left text-inherit font-inherit uppercase tracking-wider shadow-none hover:bg-transparent"
           onClick={handleClick}
           tabIndex={-1}
-          aria-label={t('TABLE.SORT_BY', { param0: column.header }) || `Sort by ${column.header}`}
           title={t('TABLE.SORT_MULTI_HINT') || 'Click to sort. Shift+click to add to the sort.'}
         >
           <span className="truncate">{column.header}</span>
@@ -217,6 +225,7 @@ function HeaderCell({
               onFilterClick();
             }}
             tabIndex={-1}
+            {...{ [GRID_FILTER_TRIGGER_ATTR]: '' }}
             aria-label={filterActive ? (t('TABLE.FILTER_ACTIVE_ON', { param0: column.header }) || `Filter active on ${column.header}`) : (t('TABLE.ADD_FILTER_FOR', { param0: column.header }) || `Add filter for ${column.header}`)}
             title={filterActive ? (t('TABLE.FILTER_ACTIVE') || 'Filter active') : (t('TABLE.ADD_FILTER') || 'Add filter')}
           >
@@ -237,8 +246,16 @@ function HeaderCell({
             console.log('[resize-start]', column.field, { offsetW, propW, actualWidth, thRef: thRef.current });
             onResizeStart?.(column.field, actualWidth, e);
           }}
+          onKeyDown={(e) => {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            const current = thRef.current?.offsetWidth ?? column.width ?? 100;
+            const rtl = thRef.current ? getComputedStyle(thRef.current).direction === 'rtl' : false;
+            const step = (e.key === 'ArrowRight') !== rtl ? RESIZE_STEP : -RESIZE_STEP;
+            onResize?.(column.field, Math.max(column.minWidth ?? 50, current + step));
+          }}
           role="separator"
-          tabIndex={0}
+          tabIndex={-1}
           aria-orientation="vertical"
           aria-valuenow={column.width ?? 100}
           aria-valuemin={column.minWidth ?? 50}
@@ -260,6 +277,11 @@ function parseAggKey(key: string): { fn: string; field: string | null } {
   return { fn: key, field: null };
 }
 
+/** Number of footer rows AggregateFooter renders (one per aggregate function) */
+function aggregateFooterRowCount(aggregates?: Record<string, unknown>): number {
+  return new Set(Object.keys(aggregates ?? {}).map((key) => parseAggKey(key).fn)).size;
+}
+
 interface AggregateFooterProps {
   aggregates: Record<string, unknown>;
   aggFnLabels?: Record<string, string>;
@@ -269,9 +291,11 @@ interface AggregateFooterProps {
   pinnedCount?: number;
   /** Extra leading cells (e.g. the selection checkbox column) */
   leadingCells?: number;
+  /** aria-rowindex of the first footer row */
+  firstRowIndex: number;
 }
 
-function AggregateFooter({ aggregates, aggFnLabels, visibleColumns, locale, pinStyles, pinnedCount = 0, leadingCells = 0 }: AggregateFooterProps) {
+function AggregateFooter({ aggregates, aggFnLabels, visibleColumns, locale, pinStyles, pinnedCount = 0, leadingCells = 0, firstRowIndex }: AggregateFooterProps) {
   const { t } = useTranslation();
   // Group aggregate entries by function name so each fn gets its own row
   const byFn = new Map<string, { field: string | null; value: unknown }[]>();
@@ -283,7 +307,7 @@ function AggregateFooter({ aggregates, aggFnLabels, visibleColumns, locale, pinS
 
   return (
     <tfoot className="wcdv-agg-footer sticky bottom-0 bg-muted border-t-2 border-border font-semibold text-sm">
-      {[...byFn.entries()].map(([fn, entries]) => {
+      {[...byFn.entries()].map(([fn, entries], fnIdx) => {
         const rawLabel = aggFnLabels?.[fn] ?? fn;
         const label = t(rawLabel);
         // Build a field→value map for quick lookup
@@ -292,7 +316,7 @@ function AggregateFooter({ aggregates, aggFnLabels, visibleColumns, locale, pinS
         );
 
         return (
-          <tr key={fn} className="border-t border-border">
+          <tr key={fn} className="border-t border-border" aria-rowindex={firstRowIndex + fnIdx}>
             {leadingCells > 0 && (
               <td
                 colSpan={leadingCells}
@@ -430,12 +454,13 @@ export function PlainTable({
     );
   }, [rows]);
 
-  // ARIA row bookkeeping: expanded detail rows are real grid rows, so they
-  // count toward aria-rowcount and shift subsequent aria-rowindex values.
+  // ARIA row bookkeeping: the header row is row 1, and expanded detail rows
+  // are real grid rows, so they count toward aria-rowcount and shift
+  // subsequent aria-rowindex values.
   const ariaRowIndexes = useMemo(() => {
     let expandedSoFar = 0;
     return rows.map((row, i) => {
-      const index = i + 1 + expandedSoFar;
+      const index = i + 2 + expandedSoFar;
       if (hasDetailRows && expandedDetailRows.has(row.rowNum)) expandedSoFar += 1;
       return index;
     });
@@ -443,6 +468,10 @@ export function PlainTable({
   const expandedVisibleCount = hasDetailRows
     ? rows.reduce((n, r) => n + (expandedDetailRows.has(r.rowNum) ? 1 : 0), 0)
     : 0;
+  // The empty-state message occupies one body row.
+  const bodyRowCount = rows.length === 0 ? 1 : (totalRows ?? rows.length) + expandedVisibleCount;
+  const footerRowCount = aggregateFooterRowCount(aggregates);
+  const ariaRowCount = 1 + bodyRowCount + footerRowCount;
 
   // ── Context menu state ─────────────────────────
   const [contextMenu, setContextMenu] = useState<{
@@ -525,18 +554,17 @@ export function PlainTable({
   }, [pinnedCount, visibleColumns, columns, leadingCells]);
 
   // ── Column resize ─────────────────────────────
-  const { handleResizeMouseDown } = useColumnResize(
-    useCallback(
-      (field: string, width: number) => {
-        console.log('[PlainTable] onResize callback', { field, width });
-        setColumns((prev) =>
-          prev.map((c) => (c.field === field ? { ...c, width } : c)),
-        );
-        onColumnResize?.(field, width);
-      },
-      [onColumnResize],
-    ),
+  const applyColumnWidth = useCallback(
+    (field: string, width: number) => {
+      console.log('[PlainTable] onResize callback', { field, width });
+      setColumns((prev) =>
+        prev.map((c) => (c.field === field ? { ...c, width } : c)),
+      );
+      onColumnResize?.(field, width);
+    },
+    [onColumnResize],
   );
+  const { handleResizeMouseDown } = useColumnResize(applyColumnWidth);
 
   // ── Column reorder ────────────────────────────
   const commitColumnReorder = useCallback(
@@ -635,18 +663,46 @@ export function PlainTable({
     setDragTarget(null);
   }, []);
 
-  // ── Keyboard nav ──────────────────────────────
-  const { handleKeyDown } = useKeyboardNav(
-    rows,
-    selection,
-    setSelection,
-    useCallback(
-      (row: TableRow, event: React.KeyboardEvent) => {
-        onRowClick?.(row, event as unknown as React.MouseEvent);
-      },
-      [onRowClick],
-    ),
-  );
+  // ── Keyboard grid navigation ──────────────────
+  const gridRef = useRef<HTMLTableElement>(null);
+  const rowNumOf = (cell: HTMLTableCellElement): number | null => {
+    const value = (cell.parentElement as HTMLTableRowElement | null)?.dataset.rowNum;
+    return value === undefined ? null : Number(value);
+  };
+  const gridNavProps = useGridNavigation(gridRef, {
+    enabled: features.keyboardNav !== false,
+    onCellKeyDown: (event, cell) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSelection({ ...selection, activeRow: null, selectedRows: new Set() });
+        return true;
+      }
+      const rowNum = rowNumOf(cell);
+      if (event.key === ' ' && checkboxSelection && rowNum !== null) {
+        event.preventDefault();
+        toggleRow(rowNum);
+        return true;
+      }
+      return false;
+    },
+    // Moving to another data row makes it the active (and, outside checkbox
+    // mode, selected) row; Shift extends the selection.
+    onCellNavigate: (cell, previous, event) => {
+      const rowNum = rowNumOf(cell);
+      if (rowNum === null || rowNum === rowNumOf(previous)) return;
+      setSelection(
+        checkboxSelection
+          ? { ...selection, activeRow: rowNum }
+          : {
+              ...selection,
+              activeRow: rowNum,
+              selectedRows: event.shiftKey
+                ? new Set([...selection.selectedRows, rowNum])
+                : new Set([rowNum]),
+            },
+      );
+    },
+  });
 
   // ── Row click handler ─────────────────────────
   const handleRowClick = useCallback(
@@ -878,12 +934,12 @@ export function PlainTable({
         onScroll={handleScroll}
       >
           <table
+            ref={gridRef}
             className="min-w-full border-collapse"
             role="grid"
             aria-colcount={visibleColumns.length + leadingCells}
-            aria-rowcount={(totalRows ?? rows.length) + expandedVisibleCount}
-            onKeyDown={features.keyboardNav !== false ? handleKeyDown : undefined}
-            tabIndex={features.keyboardNav !== false ? 0 : undefined}
+            aria-rowcount={ariaRowCount}
+            {...gridNavProps}
           >
             <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.PLAIN.ROW_MODE') }) || 'Data table: Plain'}</caption>
             {/* ── Header ── */}
@@ -895,7 +951,7 @@ export function PlainTable({
                   : ''
               }
             >
-              <tr>
+              <tr aria-rowindex={1}>
                   {hasDetailRows && (
                     <th
                       className="wcdv-th wcdv-th-detail w-9 border-r border-border px-1 py-1 text-center align-middle"
@@ -961,6 +1017,7 @@ export function PlainTable({
                       }
                       onSort={onSort}
                       onResizeStart={handleResizeMouseDown}
+                      onResize={applyColumnWidth}
                       onContextMenu={handleHeaderContextMenu}
                       insertIndicator={
                         dragTarget?.field === col.field ? dragTarget.side : null
@@ -979,7 +1036,7 @@ export function PlainTable({
             {/* ── Body ── */}
             <tbody>
               {rows.length === 0 ? (
-                <tr>
+                <tr aria-rowindex={2}>
                   <td
                     colSpan={visibleColumns.length + leadingCells}
                     className="px-4 py-8 text-center text-sm text-muted-foreground"
@@ -1109,6 +1166,7 @@ export function PlainTable({
                 pinStyles={pinStyles}
                 pinnedCount={pinnedCount}
                 leadingCells={leadingCells}
+                firstRowIndex={ariaRowCount - footerRowCount + 1}
               />
             )}
           </table>

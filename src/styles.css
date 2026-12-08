@@ -158,3 +158,19 @@
   border-color: var(--color-border) !important;
   color: var(--color-foreground) !important;
 }
+
+/* Keyboard grid navigation (useGridNavigation): visible focus on the active
+   cell, and scroll margins so sticky headers/footers never cover it. */
+table[data-grid-nav] :is(td, th):focus {
+  outline: none;
+}
+
+table[data-grid-nav] :is(td, th):focus-visible {
+  outline: 2px solid var(--color-ring, var(--color-primary, #2563eb));
+  outline-offset: -2px;
+}
+
+table[data-grid-nav] > tbody > tr > :is(td, th) {
+  scroll-margin-top: var(--wcdv-grid-scroll-mt, 0px);
+  scroll-margin-bottom: var(--wcdv-grid-scroll-mb, 0px);
+}

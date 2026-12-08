@@ -181,7 +181,27 @@ The feature is intentionally visual-only and plain-mode-only. It is hidden and c
 | `GroupDetailTable` | Grouped view with collapsible headers, per-group aggregates, two-row sub-column headers |
 | `GroupSummaryTable` | One-row-per-group summary with aggregate values |
 | `PivotTable` | Pivot matrix of row-values × column-values with aggregate cells |
-| `HeaderContextMenu` | Right-click context menu for column headers |
+| `HeaderContextMenu` | Column header context menu (right-click or Shift+F10), keyboard-operable |
+
+#### Keyboard navigation
+
+Every table renderer implements the [WAI-ARIA grid pattern](https://www.w3.org/WAI/ARIA/apg/patterns/grid/) through `useGridNavigation` (`features.keyboardNav`, on by default). The table is a single Tab stop; the focused cell gets a visible focus ring.
+
+| Key | Action |
+|-----|--------|
+| Arrow keys, `j` / `k` | Move one cell (left/right mirror in right-to-left layouts) |
+| Home / End | First / last cell in the row |
+| Ctrl+Home / Ctrl+End | First / last cell in the grid |
+| PageUp / PageDown | Move by one visible page of rows |
+| Enter | Header: sort (Shift adds to the sort). Body: drill down on aggregate cells, move into the cell's control, or activate the row |
+| Space | Toggle the row checkbox (checkbox selection) or group; otherwise activate the row |
+| F2 | Move focus into the cell's controls; Tab cycles them, Escape or F2 returns to the cell |
+| Alt+ArrowDown | Open the column filter (header) |
+| Shift+F10 / Menu key | Open the column context menu (header) |
+| Escape | Clear the row selection (plain table) |
+| Tab / Shift+Tab | Leave the grid |
+
+Moving to another row in the plain table makes it the active row and selects it (Shift extends the selection; checkbox mode only moves the active row).
 
 ### Dialogs
 

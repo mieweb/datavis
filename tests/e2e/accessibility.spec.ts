@@ -6,7 +6,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { gotoHarness, checkA11y, runActionWithArg } from './helpers';
+import { gotoHarness, checkA11y, runAction, runActionWithArg } from './helpers';
 
 /** Rules deferred to later phases (theme / visual design) */
 const DEFERRED_RULES = ['color-contrast'];
@@ -26,6 +26,33 @@ test.describe('Accessibility — axe WCAG 2.1 AA', () => {
     await gotoHarness(page, 'default');
     await runActionWithArg(page, ['department'], (fields: string[]) => {
       window.__wcdv!.actions.setGroup(fields);
+    });
+    const violations = await checkA11y(page, DEFERRED_RULES);
+    expect(violations, formatViolations(violations)).toEqual([]);
+  });
+
+  test('group summary view has no a11y violations', async ({ page }) => {
+    await gotoHarness(page, 'default', { groupMode: 'summary' });
+    await runActionWithArg(page, ['department'], (fields: string[]) => {
+      window.__wcdv!.actions.setGroup(fields);
+    });
+    const violations = await checkA11y(page, DEFERRED_RULES);
+    expect(violations, formatViolations(violations)).toEqual([]);
+  });
+
+  test('pivot view has no a11y violations', async ({ page }) => {
+    await gotoHarness(page, 'default');
+    await runActionWithArg(page, ['department'], (fields: string[]) => {
+      window.__wcdv!.actions.setGroup(fields);
+    });
+    await runAction(page, () => {
+      window.__wcdv!.actions.setAggregate([
+        { fn: 'count', fields: [] },
+        { fn: 'sum', fields: ['salary'] },
+      ]);
+    });
+    await runActionWithArg(page, ['active'], (fields: string[]) => {
+      window.__wcdv!.actions.setPivot(fields);
     });
     const violations = await checkA11y(page, DEFERRED_RULES);
     expect(violations, formatViolations(violations)).toEqual([]);

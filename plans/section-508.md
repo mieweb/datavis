@@ -73,6 +73,8 @@ The DataGrid codebase has a moderate a11y foundation (ARIA on toolbars/tables/di
 
 **Goal:** Full keyboard operability for all interactive patterns.
 
+**Status (Redmine #162893):** the table renderers implement the WAI-ARIA grid pattern via `useGridNavigation` — roving tabindex, arrow/Home/End/Page keys, visible cell focus, header sort (Enter), filter (Alt+ArrowDown) and context menu (Shift+F10) from the keyboard, and a keyboard-operable `HeaderContextMenu` that returns focus to its header (items 5–7 for the tables). The toolbar roving-tabindex and dialog focus items remain open.
+
 1. **Dialog focus traps:** Verify all 6 dialogs (ColumnConfigDialog, DebugDialog, GridTableOptionsDialog, GroupFunctionDialog, PerspectiveManagerDialog, TemplateEditorDialog) properly trap focus. If `@mieweb/ui` Modal already handles this, verify; if not, add focus-trap-react or equivalent
 2. **Focus return:** Store `document.activeElement` before dialog open, restore focus to trigger element on close — implement as a shared `useFocusReturn()` hook
 3. **FilterBar focus:** When a new filter is added, auto-focus the operator select or first input of the new filter row

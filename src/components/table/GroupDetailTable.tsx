@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { useLocale } from '../../i18n';
 import { ClipboardIcon, DisclosureGlyphIcon, IconButton, TableActionButton } from '../ui';
 import { SortIndicator } from './SortIndicator';
+import { useGridNavigation } from './useGridNavigation';
 import { formatCellValue, formatAggregateNumber, getAggregateValueForField } from './format-cell';
 
 /**
@@ -187,7 +188,6 @@ export function GroupDetailTable({
 
   // Derive aggregate layout from all groups
   const aggLayout = useMemo(() => deriveAggLayout(groups), [groups]);
-  const hasAggSubCols = Object.keys(aggLayout).length > 0;
 
   // Build column layout: expand columns with aggregates into sub-columns
   const columnLayout: ColumnLayout[] = useMemo(
@@ -209,6 +209,9 @@ export function GroupDetailTable({
         }),
     [dataColumns, aggLayout],
   );
+  // Only columns with aggregate functions get a sub-header row; a field-less
+  // aggregate (e.g. count) has no column, so it must not add an empty row.
+  const hasAggSubCols = columnLayout.some((col) => col.aggFns.length > 0);
 
   // Format group header label — just the value(s); the group field name is
   // shown once in the first column header instead of repeated per group.
@@ -267,12 +270,15 @@ export function GroupDetailTable({
     if (el) setContainerScrolled(el.scrollTop > 0);
   }, []);
 
+  const gridRef = useRef<HTMLTableElement>(null);
+  const gridNavProps = useGridNavigation(gridRef, { enabled: features.keyboardNav !== false });
+
   return (
     <div
       className={`wcdv-group-detail-table flex flex-col flex-1 min-h-0 ${className}`}
     >
       <div ref={scrollRef} className={`flex-1 min-h-0 overflow-x-auto${isConstrained ? ' overflow-y-auto' : ''}`} onScroll={handleScroll}>
-        <table className="w-full border-collapse" role="treegrid" aria-colcount={columnLayout.reduce((sum, col) => sum + col.span, 0) + 1} aria-rowcount={totalRows ?? 0}>
+        <table ref={gridRef} className="w-full border-collapse" role="treegrid" aria-colcount={columnLayout.reduce((sum, col) => sum + col.span, 0) + 1} {...gridNavProps}>
           <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.GROUP.MODE.DETAIL') }) || 'Data table: Detail'}</caption>
           {/* Header */}
           <thead
@@ -322,6 +328,7 @@ export function GroupDetailTable({
                   }}
                   role="columnheader"
                   scope="col"
+                  aria-label={headerText}
                   aria-sort={
                     sortInfo
                       ? sortInfo.direction === 'asc'
@@ -344,7 +351,6 @@ export function GroupDetailTable({
                         e.shiftKey,
                       )
                     }
-                    aria-label={t('TABLE.SORT_BY', { param0: headerText }) || `Sort by ${headerText}`}
                     title={t('TABLE.SORT_MULTI_HINT') || 'Click to sort. Shift+click to add to the sort.'}
                   >
                     <span className="truncate">{headerText}</span>
@@ -413,6 +419,7 @@ export function GroupDetailTable({
               <tr className="bg-muted font-semibold border-t-2 border-border">
                 <td className="px-1 py-2 text-center text-xs text-muted-foreground">
                   <ClipboardIcon className="mx-auto h-4 w-4" />
+                  <span className="sr-only">{t('TABLE.TOTAL') || 'Total'}</span>
                 </td>
                 {columnLayout.map((col) => (
                     <td

@@ -197,7 +197,11 @@ export interface TableFeatures {
   headerContextMenu?: boolean;
   /** Enable zebra striping */
   zebraStripe?: boolean;
-  /** Enable keyboard navigation (j/k) */
+  /**
+   * Enable WAI-ARIA grid keyboard navigation (default on): the table is one
+   * Tab stop and arrow keys, Home/End, PageUp/PageDown move cell focus.
+   * See useGridNavigation for the full key map.
+   */
   keyboardNav?: boolean;
   /** Enable drill-down on double-click */
   drillDown?: boolean;
