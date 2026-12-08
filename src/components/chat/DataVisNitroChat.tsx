@@ -30,11 +30,8 @@
 
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  SuperChat,
-  SuperChatInbox,
-  type SuperChatConversation,
-} from '@mieweb/ui/components/SuperChat';
+import type { SuperChatConversation } from '@mieweb/ui/components/SuperChat';
+import { SuperChat, SuperChatInbox } from './superchat-compat';
 
 import {
   resolveRelativeDateRanges,

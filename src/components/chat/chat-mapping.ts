@@ -13,9 +13,9 @@ import type {
   Participant,
   ParticipantKind,
   SuperChatChannel,
-  SuperChatConversation,
-  SuperChatMessage,
 } from '@mieweb/ui/components/SuperChat';
+
+import type { ChatConversation, ChatMessage } from './superchat-compat';
 
 import type { TableColumn } from '../table/types';
 import type { ViewData } from '../../adapters/use-data';
@@ -112,7 +112,7 @@ function resolveTime(value: unknown, fallbackIndex: number): Date | string {
 
 export interface ChatConversationModel {
   participants: Participant[];
-  thread: SuperChatMessage[];
+  thread: ChatMessage[];
 }
 
 /**
@@ -122,7 +122,7 @@ export interface ChatConversationModel {
  */
 export interface ChatRoomsModel {
   participants: Participant[];
-  rooms: SuperChatConversation[];
+  rooms: ChatConversation[];
   /** Room id → its trimmed room value (`''` for the untitled room), for drill-down filters. */
   roomNameById: Record<string, string>;
 }
@@ -182,9 +182,9 @@ function buildMessage(
   index: number,
   fieldMap: ResolvedChatFieldMap,
   participantId: string,
-): SuperChatMessage {
+): ChatMessage {
   const rowId = fieldMap.id ? toStringValue(row[fieldMap.id]).trim() : '';
-  const message: SuperChatMessage = {
+  const message: ChatMessage = {
     id: rowId || toStringValue(row._rowId) || `msg-${index}`,
     participantId,
     text: fieldMap.message ? toStringValue(row[fieldMap.message]) : '',
@@ -217,7 +217,7 @@ export function buildChatConversation(
   return { participants, thread };
 }
 
-function latestMessageTime(room: SuperChatConversation): number {
+function latestMessageTime(room: ChatConversation): number {
   let latest = -Infinity;
   for (const message of room.thread) {
     const time = new Date(message.time).getTime();
@@ -240,10 +240,10 @@ export function buildChatRooms(
   untitledRoomTitle: string,
 ): ChatRoomsModel {
   const { participants, participantFor } = createParticipantRegistry(fieldMap);
-  const rooms: SuperChatConversation[] = [];
+  const rooms: ChatConversation[] = [];
   const roomNameById: Record<string, string> = {};
   // Keyed by the exact room name ('' = untitled); ids are opaque like sender ids.
-  const roomByName = new Map<string, SuperChatConversation>();
+  const roomByName = new Map<string, ChatConversation>();
 
   plainRows(viewData).forEach((row, index) => {
     const roomName = fieldMap.room ? toStringValue(row[fieldMap.room]).trim() : '';
@@ -288,9 +288,9 @@ export const ALL_ROOMS_ID = 'all-rooms';
 export function buildAllRoomsConversation(
   { participants, rooms }: ChatRoomsModel,
   title: string,
-): SuperChatConversation {
+): ChatConversation {
   const thread = rooms.flatMap((room) => room.thread);
-  const conversation: SuperChatConversation = { id: ALL_ROOMS_ID, title, participants, thread };
+  const conversation: ChatConversation = { id: ALL_ROOMS_ID, title, participants, thread };
   const latest = rooms[0]?.lastActivity;
   if (latest) conversation.lastActivity = latest;
   return conversation;
@@ -298,7 +298,7 @@ export function buildAllRoomsConversation(
 
 /** Room id for `roomName`, using the same exact (trimmed) identity as {@link buildChatRooms}. */
 export function findRoomIdByName(
-  rooms: SuperChatConversation[],
+  rooms: ChatConversation[],
   roomName: string | undefined,
 ): string | undefined {
   const target = roomName?.trim();

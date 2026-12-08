@@ -80,9 +80,11 @@ export interface MenuActionProps extends DropdownItemProps {
 }
 
 export const MenuAction = forwardRef<HTMLButtonElement, MenuActionProps>(
-  ({ checked = false, shortcut, children, className, ...props }, ref) => (
+  ({ checked, shortcut, children, className, ...props }, ref) => (
     <DropdownItem
       ref={ref}
+      // Only forward `checked` when the caller sets it: any defined value makes
+      // DropdownItem a checkbox item (role="menuitemcheckbox").
       checked={checked}
       className={cn('gap-2', className)}
       {...props}
