@@ -351,6 +351,7 @@ function PerspectiveDialogHost({ prefs, open, onOpenChange }: PerspectiveDialogH
     addPerspective,
     renamePerspective,
     deletePerspective,
+    resetToDefault,
   } = usePrefs(prefs);
 
   const currentPerspective = useMemo(
@@ -368,6 +369,7 @@ function PerspectiveDialogHost({ prefs, open, onOpenChange }: PerspectiveDialogH
       onCreate={addPerspective}
       onRename={renamePerspective}
       onDelete={deletePerspective}
+      onResetToDefault={resetToDefault}
     />
   );
 }

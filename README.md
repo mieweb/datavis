@@ -124,6 +124,7 @@ src/
 │   ├── filters/          # Per-column filter widgets
 │   ├── table/            # Table renderers (plain, grouped, pivot)
 │   └── toolbars/         # Plain, Group, Pivot, Prefs toolbars
+├── prefs/                # Pluggable perspective stores (sharing, PHI-safe saves)
 ├── demo/                 # Demo data + filter engine
 ├── i18n/                 # TransContext, useTranslation(), locale TSVs
 └── scripts/              # i18n lint checker
@@ -247,6 +248,42 @@ The adapter layer bridges the legacy `wcdatavis` data-processing objects into Re
 3. **Data hooks** — `useSource()` and `useView()` expose reactive state
 4. **Type formatting** — reuses `types.js` formatters, converting HTML output to React elements where needed
 5. **i18n** — reuses `trans()` directly via `TransContext`
+
+---
+
+## Perspective Persistence
+
+Perspectives live in a datavis-ace `Prefs` instance, which saves through a backend. Without configuration that is `localStorage`. To store perspectives somewhere else — a server, with sharing — implement a `PerspectiveStore` and register it ([`src/prefs/`](src/prefs/README.md)):
+
+```tsx
+import { Prefs } from 'datavis-ace';
+import { registerPerspectiveStore, type PerspectiveStore } from '@mieweb/datavis';
+
+const store: PerspectiveStore = {
+  list: (gridKey) => api.listViews(gridKey),          // the user's private + shared records
+  save: (gridKey, record) => api.saveView(gridKey, record),
+  remove: (gridKey, id) => api.deleteView(gridKey, id),
+  getCurrentId: (gridKey) => api.getCurrentView(gridKey),
+  setCurrentId: (gridKey, id) => api.setCurrentView(gridKey, id),
+  canWrite: (record) => record.ownerId === me.id || me.isAdmin,
+  canShare: (visibility) => visibility === 'team' || me.isAdmin,
+};
+
+const type = registerPerspectiveStore({
+  store,
+  defaults: [{ id: 'all', name: 'All companies', config: {}, isDefault: true }],
+  persistFilters: false, // keep filter values (possible PHI) out of the store
+});
+const prefs = new Prefs('companies', null, { backend: { type } });
+view.setPrefs(prefs);
+// <DataVisNitroGrid prefs={prefs} />
+```
+
+- **Records** carry `visibility` (`private` / `team` / `everyone`), `ownerId`, `teamId`, `isDefault`, `isSystem` and `overridesId`.
+- **Shipped defaults** (`defaults`) are system perspectives for everyone. A store record with the same id customises one; users who can't edit it get a private *Customized* copy with **Reset to default**.
+- **Shared perspectives** are read-only unless `canWrite` allows it; edits become the user's private copy. Users share their own perspectives through the **Sharing** menu when `canShare` allows.
+- **Opening perspective**: the user's last selection, else the most specific `isDefault`.
+- `createLocalPerspectiveStore()` provides the same behaviour (minus sharing) on `localStorage`.
 
 ---
 

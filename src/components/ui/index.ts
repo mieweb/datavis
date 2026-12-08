@@ -22,5 +22,6 @@ export {
   SendGlyphIcon,
   SettingsIcon,
   SortGlyphIcon,
+  UndoGlyphIcon,
   UserIcon,
 } from './icons';

@@ -53,6 +53,22 @@ export {
   type DateRange,
 } from './adapters';
 
+// Perspective persistence (pluggable stores, sharing, PHI-safe saves)
+export {
+  createLocalPerspectiveStore,
+  getPerspectiveStoreBackend,
+  registerPerspectiveStore,
+  PerspectiveStoreBackend,
+  type DefaultPerspective,
+  type LocalPerspectiveStoreOptions,
+  type PerspectiveAccess,
+  type PerspectiveConfig,
+  type PerspectiveRecord,
+  type PerspectiveStore,
+  type PerspectiveStoreOptions,
+  type PerspectiveVisibility,
+} from './prefs';
+
 // Components
 export {
   DataGrid,

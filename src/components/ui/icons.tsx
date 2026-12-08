@@ -15,6 +15,7 @@ import {
   Pin,
   PinOff,
   RefreshCw,
+  RotateCcw,
   Search,
   Send,
   Settings,
@@ -70,6 +71,11 @@ export function PinIcon({ className, pinned = false }: MiewebIconProps & { pinne
 
 export function RefreshGlyphIcon({ className }: MiewebIconProps) {
   return <RefreshCw className={iconClassName(className)} aria-hidden="true" />;
+}
+
+/** Reset-to-default arrow. */
+export function UndoGlyphIcon({ className }: MiewebIconProps) {
+  return <RotateCcw className={iconClassName(className)} aria-hidden="true" />;
 }
 
 export function CloseGlyphIcon({ className }: MiewebIconProps) {

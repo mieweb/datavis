@@ -7,8 +7,11 @@ import {
   DataVisNitroSource,
   GridAssistant,
   LanguageSelector as DataVisNitroLanguageSelector,
+  registerPerspectiveStore,
   type DataVisNitroGridProps,
   type GridAssistantColumn,
+  type PerspectiveRecord,
+  type PerspectiveStore,
   type PrefsInstance,
 } from '@mieweb/datavis';
 import { Prefs } from 'datavis-ace';
@@ -599,6 +602,135 @@ export const WithPerspectives: Story = {
         showControls
         height="480px"
         trustedDevice={globals.device === 'trusted'}
+      />
+    </DataVisNitroSource>
+  ),
+};
+
+// ── Shared perspectives ───────────────────────────────────────
+
+type DemoRole = 'user' | 'admin';
+
+// Stand-in for a server: perspectives shared with everyone or a team, plus
+// each role's private ones. Module scope, so switching role keeps the data.
+let demoServerRecords: PerspectiveRecord[] = [
+  {
+    id: 'newest-hires',
+    name: 'Newest hires',
+    visibility: 'everyone',
+    ownerId: 'admin',
+    config: {
+      view: { sort: { vertical: [{ field: 'start_date', dir: 'DESC' }] } },
+    },
+  },
+  {
+    id: 'engineering-team',
+    name: 'Engineering team',
+    visibility: 'team',
+    teamId: 'engineering',
+    ownerId: 'admin',
+    config: { view: { sort: { vertical: [{ field: 'name', dir: 'ASC' }] } } },
+  },
+];
+const demoServerCurrent: Partial<Record<DemoRole, string>> = {};
+
+/** A minimal PerspectiveStore; a real host calls its API instead. */
+function createDemoPerspectiveStore(role: DemoRole): PerspectiveStore {
+  return {
+    list: async () =>
+      demoServerRecords.filter(
+        (r) => r.visibility !== 'private' || r.ownerId === role
+      ),
+    save: async (_gridKey, record) => {
+      const existing = demoServerRecords.find((r) => r.id === record.id);
+      const stored = {
+        ...record,
+        ownerId: existing?.ownerId ?? role,
+        updatedAt: new Date().toISOString(),
+      };
+      demoServerRecords = existing
+        ? demoServerRecords.map((r) => (r.id === stored.id ? stored : r))
+        : [...demoServerRecords, stored];
+      return stored;
+    },
+    remove: async (_gridKey, id) => {
+      demoServerRecords = demoServerRecords.filter((r) => r.id !== id);
+    },
+    getCurrentId: async () => demoServerCurrent[role] ?? null,
+    setCurrentId: async (_gridKey, id) => {
+      demoServerCurrent[role] = id;
+    },
+    // Admins edit shared perspectives in place; users only their own.
+    canWrite: (record) => role === 'admin' || record.ownerId === role,
+    canShare: (visibility) => role === 'admin' || visibility === 'team',
+  };
+}
+
+const SharedPerspectivesGrid = ({
+  role,
+  ...props
+}: DataVisNitroGridProps & { role: DemoRole }) => {
+  const view = useContext(DataVisNitroContext);
+
+  const prefs = useMemo(() => {
+    if (!view) return null;
+    const backendType = registerPerspectiveStore({
+      store: createDemoPerspectiveStore(role),
+      defaults: [
+        {
+          id: 'all-employees',
+          name: 'All employees',
+          config: {},
+          isDefault: true,
+        },
+      ],
+      persistFilters: false,
+    });
+    return new PrefsConstructor('mieweb-ui-storybook:shared', null, {
+      autoSave: true,
+      backend: { type: backendType },
+    });
+  }, [view, role]);
+
+  useEffect(() => {
+    if (!view || !prefs) return;
+    view.setPrefs(prefs);
+    prefs.prime?.();
+  }, [view, prefs]);
+
+  if (!prefs) return null;
+  return <DataVisNitroGrid key={role} {...props} prefs={prefs} />;
+};
+
+export const SharedPerspectives: StoryObj<
+  DataVisNitroGridProps & { role: DemoRole }
+> = {
+  args: { role: 'user' },
+  argTypes: {
+    role: {
+      control: 'inline-radio',
+      options: ['user', 'admin'],
+      description:
+        'Signed-in role in the demo store. Admins edit shared perspectives in place and share with everyone; users customise shared perspectives privately and share their own with their team.',
+    },
+  },
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Perspectives stored through a host-provided `PerspectiveStore` (`registerPerspectiveStore`), with shipped defaults, perspectives shared with everyone or a team, and each user's private ones. When a user changes a perspective they can't edit, the change is saved as their private copy (tagged *Customized*) and **Reset to default** restores the shared version; admins (`canWrite`) change it for everyone. The **Sharing** menu moves your own perspectives to your team or everyone (`canShare`). `defaults` seeds shipped perspectives, a store record with the same id customises one, and `persistFilters: false` keeps filter values (which may contain PHI) out of the store. `createLocalPerspectiveStore()` gives the same behaviour on top of `localStorage`.",
+      },
+    },
+  },
+  render: ({ role }) => (
+    <DataVisNitroSource type="http" url="/sample-data.json">
+      <SharedPerspectivesGrid
+        title="Employees"
+        columns={EMPLOYEE_COLUMNS}
+        mode="full"
+        showControls
+        height="480px"
+        role={role}
       />
     </DataVisNitroSource>
   ),

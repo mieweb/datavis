@@ -2,8 +2,10 @@
  * usePrefs — React hook wrapping wcdatavis Prefs for perspective management.
  */
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useDataVisEvents, type EventEmitter } from './event-bridge';
+import { getPerspectiveStoreBackend, type PerspectiveStoreBackend } from '../prefs/perspective-store-backend';
+import type { PerspectiveAccess, PerspectiveVisibility } from '../prefs/perspective-store';
 
 // ───────────────────────────────────────────────────────────
 // Types
@@ -16,6 +18,8 @@ export interface PerspectiveInfo {
   isTemporary?: boolean;
   isEssential?: boolean;
   isUnsaved?: boolean;
+  /** Sharing and permissions, when the Prefs use a perspective store (see registerPerspectiveStore). */
+  access?: PerspectiveAccess;
 }
 
 interface RawPerspective {
@@ -73,9 +77,13 @@ export interface UsePrefsReturn extends UsePrefsState {
   renamePerspective: (id: string, name: string) => void;
   clonePerspective: () => void;
   save: () => void;
+  /** Drop the user's override of a shared perspective (perspective stores only). */
+  resetToDefault: (id: string) => void;
+  /** Move a perspective to another audience (perspective stores only). */
+  setVisibility: (id: string, visibility: PerspectiveVisibility) => void;
 }
 
-function normalizePerspective(raw: RawPerspective): PerspectiveInfo {
+function normalizePerspective(raw: RawPerspective, store: PerspectiveStoreBackend | null): PerspectiveInfo {
   return {
     id: raw.id,
     name: raw.name ?? raw.id,
@@ -83,6 +91,7 @@ function normalizePerspective(raw: RawPerspective): PerspectiveInfo {
     isTemporary: !!raw.opts?.isTemporary,
     isEssential: !!raw.opts?.isEssential,
     isUnsaved: !!raw.isUnsaved,
+    access: store?.getAccess(raw.id) ?? undefined,
   };
 }
 
@@ -111,7 +120,7 @@ function getCurrentPerspective(prefs: PrefsInstance): RawPerspective | null {
   return null;
 }
 
-function getPerspectiveList(prefs: PrefsInstance): PerspectiveInfo[] {
+function getPerspectiveList(prefs: PrefsInstance, store: PerspectiveStoreBackend | null): PerspectiveInfo[] {
   const fromMap = prefs.perspectives ?? {};
   const ids: string[] = [];
 
@@ -126,7 +135,7 @@ function getPerspectiveList(prefs: PrefsInstance): PerspectiveInfo[] {
   return ids
     .map((id) => {
       const raw = fromMap[id] ?? ({ id } as RawPerspective);
-      return normalizePerspective(raw);
+      return normalizePerspective(raw, store);
     })
     .filter((p) => !!p.id);
 }
@@ -143,9 +152,11 @@ export function usePrefs(prefs: PrefsInstance): UsePrefsReturn {
     isUnsaved: false,
   });
 
+  const store = useMemo(() => getPerspectiveStoreBackend(prefs), [prefs]);
+
   const syncState = useCallback(() => {
     const current = getCurrentPerspective(prefs);
-    const perspectives = getPerspectiveList(prefs);
+    const perspectives = getPerspectiveList(prefs, store);
 
     setState((s) => ({
       ...s,
@@ -153,11 +164,14 @@ export function usePrefs(prefs: PrefsInstance): UsePrefsReturn {
       currentPerspectiveId: current?.id ?? null,
       isUnsaved: !!current?.isUnsaved,
     }));
-  }, [prefs]);
+  }, [prefs, store]);
 
   useEffect(() => {
     syncState();
   }, [syncState]);
+
+  // Sharing/permission changes don't always fire a Prefs event.
+  useEffect(() => store?.subscribe(syncState), [store, syncState]);
 
   useDataVisEvents(prefs, {
     primed: syncState,
@@ -217,5 +231,11 @@ export function usePrefs(prefs: PrefsInstance): UsePrefsReturn {
     renamePerspective: useCallback((id: string, name: string) => prefs.renamePerspective(id, name), [prefs]),
     clonePerspective: useCallback(() => prefs.clonePerspective(), [prefs]),
     save: callSave,
+    resetToDefault: useCallback((id: string) => {
+      void store?.resetToDefault(id);
+    }, [store]),
+    setVisibility: useCallback((id: string, visibility: PerspectiveVisibility) => {
+      void store?.setVisibility(id, visibility);
+    }, [store]),
   };
 }

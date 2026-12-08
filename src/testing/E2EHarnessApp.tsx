@@ -22,6 +22,8 @@ import {
 } from '../demo/data';
 import { createMockView, DEMO_AGG_FUNCTIONS, demoTrans, type MockView } from '../demo/mock-grid';
 import type { PrefsInstance } from '../adapters/use-prefs';
+import { registerPerspectiveStore } from '../prefs/perspective-store-backend';
+import { createHarnessPerspectiveStore, type HarnessRole } from './harnessPerspectiveStore';
 import { LEGACY_MATRIX_COLUMNS, LEGACY_MATRIX_FILTERS, LEGACY_MATRIX_ROWS } from './legacyMatrixData';
 import {
   AutoLimitScenario,
@@ -532,7 +534,7 @@ function HarnessGrid({
   const prefs = useMemo(() => {
     if (!enablePrefs) return undefined;
     const nextPrefs = new Prefs(`e2e:${scenario}`, null, {
-      backend: { type: 'temporary' },
+      backend: { type: getPrefsBackendType() },
     }) as unknown as PrefsInstance;
     view.setPrefs(nextPrefs);
     return nextPrefs;
@@ -899,10 +901,27 @@ function StickyContainerScenario() {
   );
 }
 
+/**
+ * Prefs backend for `?prefs=…`: `true` keeps perspectives in memory; `store`
+ * uses the in-memory "server" perspective store with `?role=user|admin` and
+ * `?persistFilters=false`.
+ */
+function getPrefsBackendType(): string {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('prefs') !== 'store') return 'temporary';
+  const role: HarnessRole = params.get('role') === 'admin' ? 'admin' : 'user';
+  return registerPerspectiveStore({
+    store: createHarnessPerspectiveStore(role),
+    defaults: [{ id: 'all', name: 'All employees', config: {}, isDefault: true }],
+    persistFilters: params.get('persistFilters') !== 'false',
+  });
+}
+
 export function E2EHarnessApp() {
   const scenario = getScenarioFromSearch();
   const config = useMemo(() => getScenarioConfig(scenario), [scenario]);
-  const enablePrefs = new URLSearchParams(window.location.search).get('prefs') === 'true';
+  const prefsParam = new URLSearchParams(window.location.search).get('prefs');
+  const enablePrefs = prefsParam === 'true' || prefsParam === 'store';
 
   if (scenario === 'auto-limit') return <AutoLimitScenario />;
   if (scenario === 'pagination') return <PaginationScenario />;

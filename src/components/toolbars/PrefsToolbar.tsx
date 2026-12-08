@@ -2,8 +2,12 @@
  * PrefsToolbar — Perspective management controls in the title bar.
  *
  * Controls: Reset, Back, Forward, Perspective dropdown and pinned pills,
- * Save As, Save,
+ * Save As, Save, Reset to default, Sharing,
  * Rename, Delete.
+ *
+ * With a perspective store (registerPerspectiveStore) the dropdown tags shared
+ * and customised perspectives, and Rename/Delete/Sharing follow the user's
+ * permissions for the current perspective.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -15,6 +19,8 @@ import { Tooltip } from '@mieweb/ui/components/Tooltip';
 
 import { useTranslation } from 'react-i18next';
 import { usePrefs, type PrefsInstance } from '../../adapters/use-prefs';
+import type { PerspectiveVisibility } from '../../prefs/perspective-store';
+import { usePerspectiveAccessLabels } from './perspective-access';
 import {
   ChevronGlyphIcon,
   ClipboardIcon,
@@ -22,6 +28,7 @@ import {
   DocumentIcon,
   PinIcon,
   RefreshGlyphIcon,
+  UndoGlyphIcon,
 } from '../ui';
 import {
   PinnedPerspectivePills,
@@ -105,12 +112,18 @@ export function PrefsToolbar({
     renamePerspective,
     clonePerspective,
     save,
+    resetToDefault,
+    setVisibility,
   } = usePrefs(prefs);
+  const { visibilityLabel, labelWithTags } = usePerspectiveAccessLabels();
 
   const currentPerspective = useMemo(
     () => perspectives.find((p) => p.id === currentPerspectiveId),
     [perspectives, currentPerspectiveId],
   );
+  const access = currentPerspective?.access;
+  const canRename = Boolean(currentPerspective) && (access ? access.canRename : !currentPerspective?.isEssential);
+  const canDelete = Boolean(currentPerspective) && (access ? access.canDelete : !currentPerspective?.isEssential);
   const { names: pinnedPerspectiveNames, toggle: togglePerspectivePin } = usePinnedPerspectiveNames(
     prefs,
     perspectives,
@@ -222,6 +235,15 @@ export function PrefsToolbar({
     if (yes) deletePerspective(currentPerspectiveId);
   };
 
+  const handleResetToDefault = () => {
+    if (!currentPerspectiveId) return;
+    const yes = safeConfirm(
+      t('PERSPECTIVE.RESET_TO_DEFAULT_CONFIRM')
+        || 'Discard your changes to this perspective and restore the shared version?',
+    );
+    if (yes) resetToDefault(currentPerspectiveId);
+  };
+
   const handleReset = () => {
     const yes = safeConfirm(
       t('GRID_TOOLBAR.PREFS.RESET_CONFIRM') || 'Reset all preferences?',
@@ -298,8 +320,8 @@ export function PrefsToolbar({
           ...perspectives.map((perspective) => ({
             value: perspective.id,
             label: isUnsaved && perspective.id === currentPerspectiveId
-              ? `[*] ${perspective.name}`
-              : perspective.name,
+              ? `[*] ${labelWithTags(perspective.name, perspective.access)}`
+              : labelWithTags(perspective.name, perspective.access),
           })),
         ]}
         value={currentPerspectiveId ?? ''}
@@ -367,8 +389,44 @@ export function PrefsToolbar({
         </Tooltip>
       )}
 
-      {/* Rename — hidden for essential perspectives */}
-      {currentPerspective && !currentPerspective.isEssential && (
+      {/* Reset to default — drops the user's customisation of a shared perspective */}
+      {currentPerspective && access?.canReset && (
+        <Tooltip content={t('PERSPECTIVE.RESET_TO_DEFAULT') || 'Reset to default'}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={handleResetToDefault}
+            aria-label={t('PERSPECTIVE.RESET_TO_DEFAULT') || 'Reset to default'}
+          >
+            <UndoGlyphIcon className="h-4 w-4" />
+          </Button>
+        </Tooltip>
+      )}
+
+      {/* Sharing — who can see the current perspective */}
+      {currentPerspective && access && access.shareableVisibilities.length > 0 && (
+        <div
+          role="presentation"
+          className="min-w-[8rem]"
+          onMouseDown={(event) => event.stopPropagation()}
+          onTouchStart={(event) => event.stopPropagation()}
+        >
+          <Select
+            size="sm"
+            hideLabel
+            label={t('PERSPECTIVE.SHARING') || 'Sharing'}
+            options={access.shareableVisibilities.map((visibility) => ({
+              value: visibility,
+              label: visibilityLabel(visibility),
+            }))}
+            value={access.visibility}
+            onValueChange={(value) => setVisibility(currentPerspective.id, value as PerspectiveVisibility)}
+          />
+        </div>
+      )}
+
+      {/* Rename — hidden for essential perspectives and ones the user can't edit */}
+      {canRename && (
         <Dropdown
           open={isRenameOpen}
           onOpenChange={(open) => {
@@ -433,8 +491,8 @@ export function PrefsToolbar({
         </Dropdown>
       )}
 
-      {/* Delete — hidden for essential perspectives */}
-      {currentPerspective && !currentPerspective.isEssential && (
+      {/* Delete — hidden for essential perspectives and ones the user can't edit */}
+      {canDelete && (
         <Tooltip content={t('GRID_TOOLBAR.PREFS.DELETE') || 'Delete'}>
           <Button
             size="sm"

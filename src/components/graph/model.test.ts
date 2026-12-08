@@ -36,6 +36,24 @@ describe('buildGraphModel', () => {
     ]);
   });
 
+  it('reads numeric wrappers such as BigNumber currency aggregates', () => {
+    const bigNumber = (value: number) => ({ toNumber: () => value });
+    const viewData: NormalizedViewData = {
+      isPlain: true,
+      isGroup: false,
+      isPivot: false,
+      data: [{ department: 'Engineering', salary: bigNumber(125000) }],
+    };
+
+    const result = buildGraphModel({
+      viewData,
+      columns,
+      config: { xField: 'department', yFields: ['salary'] },
+    });
+
+    expect(result.model?.points).toEqual([{ xValue: 'Engineering', values: { salary: 125000 } }]);
+  });
+
   it('maps grouped data using group metadata aggregates', () => {
     const viewData: NormalizedViewData = {
       isPlain: false,
