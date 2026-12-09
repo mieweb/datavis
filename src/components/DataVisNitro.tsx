@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  forwardRef,
   useContext,
   useEffect,
   useMemo,
@@ -23,6 +24,7 @@ import {
   type DataVisNitroColumn,
 } from './nitro-columns';
 import { TableRenderer, type TableRendererProps } from './table/TableRenderer';
+import type { DataGridHandle } from './grid-api';
 import type { TableColumn, TableFeatures } from './table/types';
 
 type TranslateFn = (key: string, ...args: unknown[]) => string;
@@ -217,7 +219,10 @@ function DataVisNitroSource(props: DataVisNitroSourceProps) {
   );
 }
 
-function DataVisNitroGridInner({
+const DataVisNitroGridInner = forwardRef<
+  DataGridHandle,
+  DataVisNitroGridProps & { computedView: ViewInstance }
+>(function DataVisNitroGridInner({
   computedView,
   columns,
   allColumns,
@@ -237,7 +242,7 @@ function DataVisNitroGridInner({
   style,
   trans,
   ...dataGridProps
-}: DataVisNitroGridProps & { computedView: ViewInstance }) {
+}, ref) {
   const viewState = useView(computedView, false);
 
   const normalizedTypeInfo = useMemo(
@@ -261,16 +266,14 @@ function DataVisNitroGridInner({
     return buildResolvedColumns(columns, fallbackFields, normalizedTypeInfo);
   }, [allColumns, columns, fallbackFields, normalizedTypeInfo]);
 
+  // Columns with `visible: false` start hidden but stay available, so the
+  // column dialog and the `ref` handle (setColumnsVisible) can show them.
   const resolvedColumns = useMemo(() => {
     if (columns && columns.length > 0) {
-      return buildResolvedColumns(
-        columns,
-        fallbackFields,
-        normalizedTypeInfo,
-      ).filter((column) => column.visible !== false);
+      return buildResolvedColumns(columns, fallbackFields, normalizedTypeInfo);
     }
 
-    return resolvedAllColumns.filter((column) => column.visible !== false);
+    return resolvedAllColumns;
   }, [columns, fallbackFields, normalizedTypeInfo, resolvedAllColumns]);
 
   const effectiveAggregateFunctions = useMemo(
@@ -305,6 +308,7 @@ function DataVisNitroGridInner({
     <div style={style}>
       <DataGrid
         {...dataGridProps}
+        ref={ref}
         autoFetch={false}
         view={computedView}
         tableDef={effectiveTableDef}
@@ -337,17 +341,25 @@ function DataVisNitroGridInner({
       </DataGrid>
     </div>
   );
-}
+});
 
-function DataVisNitroGrid(props: DataVisNitroGridProps) {
-  const computedView = useContext(DataVisNitroContext);
+/**
+ * Grid over the view from the surrounding `DataVisNitroSource`. Pass a `ref`
+ * to drive it from page code ({@link DataGridHandle}).
+ */
+const DataVisNitroGrid = forwardRef<DataGridHandle, DataVisNitroGridProps>(
+  function DataVisNitroGrid(props, ref) {
+    const computedView = useContext(DataVisNitroContext);
 
-  if (computedView === null) {
-    return null;
-  }
+    if (computedView === null) {
+      return null;
+    }
 
-  return <DataVisNitroGridInner {...props} computedView={computedView} />;
-}
+    return (
+      <DataVisNitroGridInner {...props} ref={ref} computedView={computedView} />
+    );
+  },
+);
 
 DataVisNitroSource.displayName = 'DataVisNitroSource';
 DataVisNitroGrid.displayName = 'DataVisNitroGrid';

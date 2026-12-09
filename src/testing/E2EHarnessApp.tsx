@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Prefs } from 'datavis-ace';
 
 import { DataGrid } from '../components/DataGrid';
@@ -22,6 +22,8 @@ import {
 } from '../demo/data';
 import { createMockView, DEMO_AGG_FUNCTIONS, demoTrans, type MockView } from '../demo/mock-grid';
 import type { PrefsInstance } from '../adapters/use-prefs';
+import type { ColumnStateEntry, DataGridHandle } from '../components/grid-api';
+import type { MultiSortSpec, RowData } from '../components/table/types';
 import { registerPerspectiveStore } from '../prefs/perspective-store-backend';
 import { createHarnessPerspectiveStore, type HarnessRole } from './harnessPerspectiveStore';
 import { LEGACY_MATRIX_COLUMNS, LEGACY_MATRIX_FILTERS, LEGACY_MATRIX_ROWS } from './legacyMatrixData';
@@ -517,6 +519,33 @@ function renderScenarioCell(scenario: HarnessScenario, value: unknown, column: T
   return undefined;
 }
 
+/** Calls of the grid's change callbacks, for specs (`window.__wcdvEvents`). */
+interface HarnessGridEvents {
+  selectedRows: RowData[][];
+  sorts: MultiSortSpec[];
+  columnStates: ColumnStateEntry[][];
+}
+
+declare global {
+  interface Window {
+    __wcdvGrid?: DataGridHandle | null;
+    __wcdvEvents?: HarnessGridEvents;
+  }
+}
+
+/** `?defaultSort=field:desc,field2` → MultiSortSpec. */
+function getDefaultSortFromSearch(): MultiSortSpec | undefined {
+  const raw = new URLSearchParams(window.location.search).get('defaultSort');
+  if (!raw) return undefined;
+  return raw.split(',').map((part) => {
+    const [field, dir] = part.split(':');
+    return { field, direction: dir === 'desc' ? 'desc' as const : 'asc' as const };
+  });
+}
+
+/** Custom department order for `?customCompare=department`. */
+const DEPARTMENT_ORDER = ['Marketing', 'Engineering', 'Finance', 'Design'];
+
 function HarnessGrid({
   config,
   scenario,
@@ -531,6 +560,22 @@ function HarnessGrid({
   enablePrefs?: boolean;
 }) {
   const view = useMemo(() => createMockView(config.data, config.columns), [config.columns, config.data]);
+  const gridRef = useRef<DataGridHandle>(null);
+  const defaultSort = useMemo(getDefaultSortFromSearch, []);
+  const columns = useMemo(() => {
+    if (new URLSearchParams(window.location.search).get('customCompare') !== 'department') return config.columns;
+    return config.columns.map((column) => (column.field === 'department'
+      ? { ...column, compare: (a: RowData, b: RowData) => DEPARTMENT_ORDER.indexOf(String(a.department)) - DEPARTMENT_ORDER.indexOf(String(b.department)) }
+      : column));
+  }, [config.columns]);
+  useEffect(() => {
+    if (!registerApi) return undefined;
+    window.__wcdvGrid = gridRef.current;
+    window.__wcdvEvents = { selectedRows: [], sorts: [], columnStates: [] };
+    return () => {
+      window.__wcdvGrid = null;
+    };
+  }, [registerApi]);
   const prefs = useMemo(() => {
     if (!enablePrefs) return undefined;
     const nextPrefs = new Prefs(`e2e:${scenario}`, null, {
@@ -728,9 +773,14 @@ function HarnessGrid({
   return (
     <div className="min-h-screen bg-slate-100 p-6">
       <DataGrid
+        ref={gridRef}
         view={view}
         prefs={prefs}
         tableDef={tableDef}
+        defaultSort={defaultSort}
+        onSelectedRowsChange={(rows) => window.__wcdvEvents?.selectedRows.push(rows)}
+        onSortChange={(sort) => window.__wcdvEvents?.sorts.push(sort)}
+        onColumnStateChange={(state) => window.__wcdvEvents?.columnStates.push(state)}
         title={config.title}
         helpText={`E2E harness scenario: ${scenario}`}
         mode={mode}
@@ -739,7 +789,7 @@ function HarnessGrid({
         debug={true}
         preserveChildViewData={preserveChildViewData}
         filterColumns={config.filters}
-        allColumns={config.columns}
+        allColumns={columns}
         controlFields={controlFields}
         aggregateFields={aggregateFields}
         aggregateFunctions={DEMO_AGG_FUNCTIONS}
@@ -748,7 +798,7 @@ function HarnessGrid({
       >
         <TableRenderer
           viewData={viewData}
-          columns={config.columns}
+          columns={columns}
           totalRows={config.data.length}
           groupMode={tableDef.groupMode}
           showTotalRow={tableDef.whenGroup.showTotalRow}

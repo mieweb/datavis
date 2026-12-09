@@ -3,6 +3,13 @@
  */
 
 export { DataGrid, type DataGridProps, type GridTableDef } from './DataGrid';
+export {
+  mergeColumnState,
+  type ApplyColumnStateOptions,
+  type ColumnStateEntry,
+  type DataGridHandle,
+  type ScrollAlign,
+} from './grid-api';
 export { GraphView, type GraphViewProps } from './GraphView';
 export {
   DataVisNitroContext,

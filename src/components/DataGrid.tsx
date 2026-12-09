@@ -8,7 +8,9 @@
 import {
   Children,
   cloneElement,
+  forwardRef,
   isValidElement,
+  useImperativeHandle,
   useRef,
   useState,
   useCallback,
@@ -42,7 +44,16 @@ import { isAggregateEntryCommitted } from './controls/aggregate-utils';
 import { type ColumnFilterConfig, type FieldFilterSpec, type FilterSpec } from './filters/types';
 import { FilterContext, columnToFilterConfig, type FilterContextValue } from './filters/FilterContext';
 import { getStableRowId } from './table/row-identity';
-import type { TableColumn, MultiSortSpec, SortDirection, SelectionState } from './table/types';
+import type { TableColumn, MultiSortSpec, RowData, SortDirection, SelectionState } from './table/types';
+import { sameRowSet } from './table/useRowSelection';
+import { updateScrollMargins } from './table/useGridNavigation';
+import {
+  mergeColumnState,
+  sortRowsWithColumnCompare,
+  type ColumnStateEntry,
+  type DataGridHandle,
+  type ScrollAlign,
+} from './grid-api';
 import { SortContext, type SortContextValue } from './table/SortContext';
 import { ColumnConfigContext, type ColumnConfigContextValue } from './table/ColumnConfigContext';
 import { OperationsPalette, type Operation } from './OperationsPalette';
@@ -335,7 +346,36 @@ export interface DataGridProps {
   groupFunctionDefs?: GroupFunctionDef[];
   /** Callback when a group function is selected */
   onGroupFunctionSelect?: (fieldName: string, functionName: string | null) => void;
+  /** Sort applied on mount when the view has none (e.g. newest first). */
+  defaultSort?: MultiSortSpec;
+  /** Called when the sort changes, whether by the user, a perspective or the `ref` handle. */
+  onSortChange?: (sort: MultiSortSpec) => void;
+  /**
+   * Called with the selected rows' data whenever the selection changes,
+   * including `clearSelection()` / `selectRows()` through the `ref` handle.
+   */
+  onSelectedRowsChange?: (rows: RowData[]) => void;
+  /** Called when column order, width, visibility or pinning changes (debounce it before persisting). */
+  onColumnStateChange?: (state: ColumnStateEntry[]) => void;
 }
+
+/** Same sort keys and directions in the same priority order. */
+function sameSort(a: MultiSortSpec, b: MultiSortSpec): boolean {
+  return a.length === b.length && a.every((s, i) => s.field === b[i].field && s.direction === b[i].direction);
+}
+
+function toLegacySortSpec(sort: MultiSortSpec) {
+  return sort.length === 0
+    ? null
+    : { vertical: sort.map((s) => ({ field: s.field, dir: s.direction.toUpperCase() })) };
+}
+
+const SCROLL_BLOCK: Record<ScrollAlign, ScrollLogicalPosition> = {
+  top: 'start',
+  center: 'center',
+  bottom: 'end',
+  nearest: 'nearest',
+};
 
 interface PerspectiveDialogHostProps {
   prefs: PrefsInstance;
@@ -378,7 +418,11 @@ function PerspectiveDialogHost({ prefs, open, onOpenChange }: PerspectiveDialogH
 // Component
 // ───────────────────────────────────────────────────────────
 
-export function DataGrid({
+/**
+ * DataGrid — the grid shell. Pass a `ref` to drive it from page code
+ * ({@link DataGridHandle}: selection, sort, column state, scrolling, refresh).
+ */
+export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataGrid({
   view,
   autoFetch = true,
   prefs,
@@ -414,7 +458,11 @@ export function DataGrid({
   onDisplayFormatSave,
   groupFunctionDefs = EMPTY_ARRAY,
   onGroupFunctionSelect,
-}: DataGridProps) {
+  defaultSort,
+  onSortChange,
+  onSelectedRowsChange,
+  onColumnStateChange,
+}: DataGridProps, ref) {
   // ── i18n via react-i18next ─
   const { t } = useTranslation();
   // `minimalMode` is a deprecated alias for `mode="minimal"`.
@@ -617,7 +665,11 @@ export function DataGrid({
   const [syntheticPivot, setSyntheticPivot] = useState(false);
 
   // ── Sort state ─────────────────────────────────
-  const [sorts, setSorts] = useState<MultiSortSpec>([]);
+  const [sorts, setSortsState] = useState<MultiSortSpec>([]);
+  /** Update the sort indicators, keeping the same array when nothing changed. */
+  const setSorts = useCallback((next: MultiSortSpec) => {
+    setSortsState((prev) => (sameSort(prev, next) ? prev : next));
+  }, []);
 
   // ── Column config state (auto-derived from allColumns when prop is empty) ──
   const [hiddenFields, setHiddenFields] = useState<Set<string>>(new Set());
@@ -692,10 +744,66 @@ export function DataGrid({
     });
   }, [columnConfigs]);
 
-  const columnConfigContextValue = useMemo<ColumnConfigContextValue>(
-    () => ({ hiddenFields, setColumnHidden, columnOrder, setColumnOrder, pinnedFields, setColumnPinned }),
-    [hiddenFields, setColumnHidden, columnOrder, setColumnOrder, pinnedFields, setColumnPinned],
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const setColumnWidth = useCallback((field: string, width: number) => {
+    setColumnWidths((prev) => (prev[field] === width ? prev : { ...prev, [field]: width }));
+  }, []);
+
+  /** Effective hidden fields (config + runtime), authoritative for configured columns. */
+  const effectiveHiddenFields = useMemo(
+    () => new Set(columnConfigs.filter((c) => c.isHidden).map((c) => c.field)),
+    [columnConfigs],
   );
+  const configuredFields = useMemo(() => new Set(columnConfigs.map((c) => c.field)), [columnConfigs]);
+
+  const columnConfigContextValue = useMemo<ColumnConfigContextValue>(
+    () => ({
+      hiddenFields: effectiveHiddenFields,
+      setColumnHidden,
+      columnOrder,
+      setColumnOrder,
+      pinnedFields,
+      setColumnPinned,
+      configuredFields,
+      columnWidths,
+      setColumnWidth,
+    }),
+    [effectiveHiddenFields, setColumnHidden, columnOrder, setColumnOrder, pinnedFields, setColumnPinned, configuredFields, columnWidths, setColumnWidth],
+  );
+
+  // ── Column state (host-facing) ─────────────────
+  const columnState = useMemo<ColumnStateEntry[]>(
+    () => columnConfigs.map((c) => ({
+      field: c.field,
+      hidden: c.isHidden,
+      pinned: c.isPinned,
+      ...(columnWidths[c.field] !== undefined ? { width: columnWidths[c.field] } : {}),
+    })),
+    [columnConfigs, columnWidths],
+  );
+
+  /** Make the column configs match `next` (order, hidden, pinned, widths). */
+  const commitColumnState = useCallback((next: ColumnStateEntry[]) => {
+    const byField = new Map(columnConfigs.map((c) => [c.field, c]));
+    setSavedColumnConfigs(next.flatMap((entry) => {
+      const config = byField.get(entry.field);
+      return config ? [{ ...config, isHidden: entry.hidden, isPinned: entry.pinned }] : [];
+    }));
+    setHiddenFields(new Set(next.filter((e) => e.hidden).map((e) => e.field)));
+    setColumnWidths((prev) => {
+      const widths = { ...prev };
+      for (const entry of next) if (entry.width !== undefined) widths[entry.field] = entry.width;
+      return widths;
+    });
+  }, [columnConfigs]);
+
+  const columnStateKey = JSON.stringify(columnState);
+  const reportedColumnStateRef = useRef(columnStateKey);
+  useEffect(() => {
+    if (reportedColumnStateRef.current === columnStateKey) return;
+    reportedColumnStateRef.current = columnStateKey;
+    onColumnStateChange?.(JSON.parse(columnStateKey) as ColumnStateEntry[]);
+  }, [columnStateKey, onColumnStateChange]);
 
   // ── Dialog state ───────────────────────────────
   const [colConfigOpen, setColConfigOpen] = useState(false);
@@ -743,6 +851,7 @@ export function DataGrid({
   const seededAggregateStrippedRef = useRef(false);
 
   const syncControlStateFromView = useCallback(() => {
+    setSorts(parseLegacySortSpec(view.getSort?.() ?? null));
     const groupSpecs = parseGroupSpec(view.getGroup?.() ?? null);
     const pivotSpecs = parseGroupSpec(view.getPivot?.() ?? null);
 
@@ -817,6 +926,12 @@ export function DataGrid({
     view.getData();
   });
 
+  // The source has new data (refresh) and the view dropped its cache; re-pull
+  // it, as the legacy grid does.
+  useDataVisEvent(view, 'dataUpdated', () => {
+    view.getData();
+  });
+
   useDataVisEvent(prefs, 'prefsReset', () => {
     seededAggregateStrippedRef.current = false;
     clearGlobalSearch();
@@ -887,15 +1002,19 @@ export function DataGrid({
     );
   }, [viewState.data, visibleSearchColumns, locale, dateFormats]);
 
-  const visuallyFilteredViewData = useMemo(
-    () => filterPlainViewData(
+  const visuallyFilteredViewData = useMemo(() => {
+    const searched = filterPlainViewData(
       viewState.data,
       globalSearchQuery,
       searchTextIndex,
       locale,
-    ),
-    [viewState.data, globalSearchQuery, searchTextIndex, locale],
-  );
+    );
+    // Columns with a custom `compare` are sorted here: the engine only knows
+    // type-based comparators.
+    if (!searched?.isPlain || !Array.isArray(searched.data)) return searched;
+    const resorted = sortRowsWithColumnCompare(searched.data as RowData[], sorts, allColumns);
+    return resorted ? { ...searched, data: resorted } : searched;
+  }, [viewState.data, globalSearchQuery, searchTextIndex, locale, sorts, allColumns]);
 
   const globalSearchResultCount = visuallyFilteredViewData?.isPlain && Array.isArray(visuallyFilteredViewData.data)
     ? visuallyFilteredViewData.data.length
@@ -1079,19 +1198,48 @@ export function DataGrid({
     () => new Set(),
   );
 
-  const selectedRowData = useMemo(() => {
-    if (
-      selectedRowNums.size === 0 ||
-      !limitedViewData?.isPlain ||
-      !Array.isArray(limitedViewData.data)
-    ) {
-      return [];
+  /** Update the lifted selection, keeping the same Set when nothing changed. */
+  const updateSelectedRowNums = useCallback((next: ReadonlySet<number>) => {
+    setSelectedRowNums((prev) => (sameRowSet(prev, next) ? prev : new Set(next)));
+  }, []);
+
+  /** Stable row id → row for every row the plain view currently has (beyond the show-more limit too). */
+  const rowsById = useMemo(() => {
+    const map = new Map<number, RowData>();
+    if (visuallyFilteredViewData?.isPlain && Array.isArray(visuallyFilteredViewData.data)) {
+      (visuallyFilteredViewData.data as RowData[]).forEach((row, idx) => map.set(getStableRowId(row, idx), row));
     }
-    // Rows are identified by stable ids (not positions) so selection
-    // follows the row content across filtering — resolve by id.
-    const data = limitedViewData.data as unknown[];
-    return data.filter((row, idx) => selectedRowNums.has(getStableRowId(row, idx)));
-  }, [selectedRowNums, limitedViewData]);
+    return map;
+  }, [visuallyFilteredViewData]);
+
+  // Remember selected rows' data so it stays available while those rows are
+  // filtered out, grouped away or not loaded.
+  const knownSelectedRowsRef = useRef(new Map<number, RowData>());
+  const selectedRowData = useMemo(() => {
+    const rows: RowData[] = [];
+    for (const id of selectedRowNums) {
+      const row = rowsById.get(id) ?? knownSelectedRowsRef.current.get(id);
+      if (row) rows.push(row);
+    }
+    return rows;
+  }, [selectedRowNums, rowsById]);
+  useEffect(() => {
+    const known = new Map<number, RowData>();
+    for (const id of selectedRowNums) {
+      const row = rowsById.get(id) ?? knownSelectedRowsRef.current.get(id);
+      if (row) known.set(id, row);
+    }
+    knownSelectedRowsRef.current = known;
+  }, [selectedRowNums, rowsById]);
+
+  const selectedRowDataRef = useRef(selectedRowData);
+  selectedRowDataRef.current = selectedRowData;
+  const reportedSelectionRef = useRef(selectedRowNums);
+  useEffect(() => {
+    if (reportedSelectionRef.current === selectedRowNums) return;
+    reportedSelectionRef.current = selectedRowNums;
+    onSelectedRowsChange?.(selectedRowDataRef.current);
+  }, [selectedRowNums, onSelectedRowsChange]);
 
   const renderedChildren = useMemo(
     () => Children.map(children, (child) => {
@@ -1123,13 +1271,14 @@ export function DataGrid({
         // clicks within them) don't clobber it.
         onSelectionChange: (sel: SelectionState) => {
           if (limitedViewData?.isPlain) {
-            setSelectedRowNums(new Set(sel.selectedRows));
+            updateSelectedRowNums(sel.selectedRows);
           }
           childProps.onSelectionChange?.(sel);
         },
         // Reseed the plain table's selection when it remounts after a
         // group/pivot round trip
         initialSelectedRows: childProps.initialSelectedRows ?? selectedRowNums,
+        selectedRows: childProps.selectedRows ?? selectedRowNums,
         renderDetailRow: childProps.renderDetailRow ?? renderDetailRow,
         detailRowsExpanded: childProps.detailRowsExpanded ?? detailRowsExpanded,
         limit: childProps.limit ?? { limit: rowBatchSize, autoShowMore },
@@ -1169,6 +1318,7 @@ export function DataGrid({
       gridMode,
       userRowSelection,
       selectedRowNums,
+      updateSelectedRowNums,
       renderDetailRow,
       detailRowsExpanded,
       dateFormats,
@@ -1333,6 +1483,35 @@ export function DataGrid({
   );
 
   // ── Sort handler ───────────────────────────────
+  /** Set the sort indicators and the view's sort (legacy `{ vertical: [{ field, dir }] }`). */
+  const applySort = useCallback(
+    (next: MultiSortSpec) => {
+      setSorts(next);
+      viewState.setSort(toLegacySortSpec(next));
+    },
+    [setSorts, viewState.setSort],
+  );
+
+  // Default sort, once, when the view has none of its own (perspectives loaded
+  // later still replace it).
+  const defaultSortRef = useRef(defaultSort);
+  useEffect(() => {
+    const initial = defaultSortRef.current;
+    if (!initial || initial.length === 0) return;
+    if (parseLegacySortSpec(view.getSort?.() ?? null).length > 0) return;
+    setSorts(initial);
+    // Before the first fetch the sort rides along with it; afterwards re-run the view.
+    view.setSort(toLegacySortSpec(initial), { updateData: viewState.data != null });
+    // Mount-only by design: `defaultSort` is an initial value.
+  }, []);
+
+  const reportedSortRef = useRef(sorts);
+  useEffect(() => {
+    if (reportedSortRef.current === sorts) return;
+    reportedSortRef.current = sorts;
+    onSortChange?.(sorts);
+  }, [sorts, onSortChange]);
+
   const handleSortChange = useCallback(
     (field: string, direction: SortDirection, additive = false) => {
       // Build the next priority-ordered sort list.
@@ -1351,13 +1530,9 @@ export function DataGrid({
         // Non-additive click replaces the whole sort with just this column.
         next = [{ field, direction }];
       }
-      setSorts(next);
-      // Convert to legacy View~SortSpec format: { vertical: [{ field, dir }, …] }
-      viewState.setSort({
-        vertical: next.map((s) => ({ field: s.field, dir: s.direction.toUpperCase() })),
-      });
+      applySort(next);
     },
-    [sorts, viewState.setSort],
+    [sorts, applySort],
   );
 
   /** Sort context for table renderers */
@@ -1547,12 +1722,89 @@ export function DataGrid({
   );
 
   // ── Render ─────────────────────────────────────
+  // ── Imperative handle (control from page code) ─
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pendingScrollRef = useRef<{ index: number; align: ScrollAlign } | null>(null);
+
+  /** Scroll the plain table's `index`-th data row into view; false when it isn't rendered. */
+  const scrollRenderedRow = useCallback((index: number, align: ScrollAlign) => {
+    const table = rootRef.current?.querySelector<HTMLTableElement>('.wcdv-plain-table table');
+    const body = table?.tBodies[0];
+    if (!table || !body) return false;
+    const rows = Array.from(body.rows).filter((row) => row.hasAttribute('data-row-num'));
+    const cell = rows[index]?.cells[0];
+    if (!cell) return false;
+    updateScrollMargins(table);
+    cell.scrollIntoView({ block: SCROLL_BLOCK[align], inline: 'nearest' });
+    return true;
+  }, []);
+
+  // Finish a scroll that had to wait for more rows to render.
+  useEffect(() => {
+    const pending = pendingScrollRef.current;
+    if (pending && scrollRenderedRow(pending.index, pending.align)) pendingScrollRef.current = null;
+  });
+
+  // The handle is created once and reads this ref, so hosts that keep it (as
+  // AG Grid's gridApi is kept) never call stale closures. Writes update the ref
+  // too, so several calls in one tick build on each other.
+  const handleStateRef = useRef({ selectedRowData, rowsById, sorts, columnState, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow });
+  handleStateRef.current = { selectedRowData, rowsById, sorts, columnState, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow };
+
+  useImperativeHandle(ref, () => {
+    const latest = () => handleStateRef.current;
+    const commit = (next: ColumnStateEntry[]) => {
+      latest().columnState = next;
+      latest().commitColumnState(next);
+    };
+    return {
+      getSelectedRows: () => [...latest().selectedRowData],
+      selectRows: (predicate) => {
+        const next = new Set<number>();
+        latest().rowsById.forEach((row, id) => {
+          if (predicate(row)) next.add(id);
+        });
+        updateSelectedRowNums(next);
+      },
+      clearSelection: () => updateSelectedRowNums(new Set()),
+      getSort: () => latest().sorts.map((s) => ({ ...s })),
+      setSort: (next) => {
+        const spec = next.map((s) => ({ field: s.field, direction: s.direction }));
+        latest().sorts = spec;
+        latest().applySort(spec);
+      },
+      getColumnState: () => latest().columnState.map((entry) => ({ ...entry })),
+      applyColumnState: (state, options) => commit(mergeColumnState(latest().columnState, state, options)),
+      setColumnsVisible: (fields, visible) => {
+        const targets = new Set(fields);
+        commit(latest().columnState.map((entry) => (targets.has(entry.field) ? { ...entry, hidden: !visible } : entry)));
+      },
+      scrollToRow: (index, align = 'nearest') => {
+        const { rowsById: rows, visibleRowCount: shown, rowBatchSize: batch } = latest();
+        const total = rows.size;
+        if (index < 0 || (total > 0 && index >= total)) return;
+        if (index >= shown) {
+          pendingScrollRef.current = { index, align };
+          setVisibleRowCount(Math.min(total, Math.ceil((index + 1) / batch) * batch));
+          return;
+        }
+        if (!latest().scrollRenderedRow(index, align)) pendingScrollRef.current = { index, align };
+      },
+      refresh: () => {
+        const current = latest().view;
+        if (typeof current.refresh === 'function') current.refresh();
+        else current.getData();
+      },
+    };
+  }, [updateSelectedRowNums]);
+
   const gridTableId = `wcdv-grid-table-${title?.replace(/\s+/g, '-') || 'main'}`;
 
   return (
     <PinnedPerspectivePersistenceProvider value={persistPinnedPerspectives}>
     <LocaleProvider value={locale}>
     <div
+      ref={rootRef}
       className={`wcdv-grid flex flex-col border border-border rounded-lg bg-card shadow-sm dark:shadow-none ${className}`}
       role="region"
       aria-label={title || t('GRID.TITLEBAR.TITLE')}
@@ -1731,4 +1983,6 @@ export function DataGrid({
     </LocaleProvider>
     </PinnedPerspectivePersistenceProvider>
   );
-}
+});
+
+DataGrid.displayName = 'DataGrid';

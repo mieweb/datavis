@@ -287,6 +287,54 @@ view.setPrefs(prefs);
 
 ---
 
+## Controlling the Grid from Page Code
+
+`DataGrid` and `DataVisNitroGrid` accept a `ref` to a `DataGridHandle`, plus change callbacks, so page code can drive the grid — toolbar bulk actions, saved views, a column picker — the way AG Grid's `gridApi` is used:
+
+```tsx
+import { useRef } from 'react';
+import { DataVisNitroGrid, type DataGridHandle } from '@mieweb/datavis';
+
+const grid = useRef<DataGridHandle>(null);
+
+<DataVisNitroGrid
+  ref={grid}
+  features={{ rowSelection: 'checkbox' }}
+  defaultSort={[{ field: 'createdAt', direction: 'desc' }]}
+  onSelectedRowsChange={(rows) => setSelectedIds(rows.map((r) => r.id))}
+  onSortChange={(sort) => saveSort(sort)}
+  onColumnStateChange={(state) => debouncedSaveColumns(state)}
+/>;
+
+// Bulk action, then reload and clear the selection.
+await archive(grid.current!.getSelectedRows().map((r) => r.id));
+grid.current!.clearSelection();
+grid.current!.refresh();
+
+// Apply a saved view.
+grid.current!.applyColumnState(view.columnState);
+grid.current!.setSort(view.sort);
+grid.current!.scrollToRow(0, 'top');
+```
+
+| Handle method | Does |
+|---|---|
+| `getSelectedRows()` | Data of the selected rows, including rows currently filtered out |
+| `selectRows(predicate)` / `clearSelection()` | Replace the selection |
+| `getSort()` / `setSort(sort)` | Read or replace the sort (`[]` clears it) |
+| `getColumnState()` / `applyColumnState(state, { applyOrder })` | Column order, `hidden`, `pinned`, `width`. Listed columns take the given state (and lead, in order, unless `applyOrder: false`); others keep theirs; unknown fields are ignored; pinned columns stay first |
+| `setColumnsVisible(fields, visible)` | Show or hide columns, including columns declared `visible: false` |
+| `scrollToRow(index, align)` | Scroll a row of the current order into view (`top` / `center` / `bottom` / `nearest`), revealing more rows if needed |
+| `refresh()` | Re-fetch from the source and re-run the view; the selection is kept for rows that keep their id |
+
+- The handle is stable: it can be kept (in a ref or context) and always acts on the current state. Calls made in the same tick build on each other.
+- The callbacks fire for changes made by the user and by the handle. `onColumnStateChange` covers move, resize, hide/show and pin.
+- `defaultSort` is applied once, when the view (or its perspective) has no sort of its own.
+- A column's `compare(a, b)` (given whole rows) sorts that column in plain mode, for orders that aren't alphabetical or numeric.
+- Widths are preferred widths, as with a drag resize; the table still fills its container.
+
+---
+
 ## Internationalization (i18n)
 
 Translations are stored as tab-separated key/value pairs in TSV files. The English source of truth is `src/i18n/en-US.tsv`.

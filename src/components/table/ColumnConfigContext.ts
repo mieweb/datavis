@@ -20,6 +20,16 @@ export interface ColumnConfigContextValue {
   pinnedFields: Set<string>;
   /** Toggle a column's pinned state */
   setColumnPinned: (field: string, pinned: boolean) => void;
+  /**
+   * Fields whose visibility the provider decides (from its column configs).
+   * For these, `hiddenFields` is authoritative and a column's own `visible`
+   * flag is only its initial state.
+   */
+  configuredFields?: Set<string>;
+  /** Column widths set by resizing or by the host (px). */
+  columnWidths?: Record<string, number>;
+  /** Record a column's width (called on resize). */
+  setColumnWidth?: (field: string, width: number) => void;
 }
 
 const defaultValue: ColumnConfigContextValue = {

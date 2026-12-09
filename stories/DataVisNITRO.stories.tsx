@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { Download, Pencil, Trash2 } from 'lucide-react';
 import {
@@ -8,11 +8,14 @@ import {
   GridAssistant,
   LanguageSelector as DataVisNitroLanguageSelector,
   registerPerspectiveStore,
+  type DataGridHandle,
+  type DataVisNitroColumn,
   type DataVisNitroGridProps,
   type GridAssistantColumn,
   type PerspectiveRecord,
   type PerspectiveStore,
   type PrefsInstance,
+  type RowData,
 } from '@mieweb/datavis';
 import { Prefs } from 'datavis-ace';
 
@@ -734,4 +737,137 @@ export const SharedPerspectives: StoryObj<
       />
     </DataVisNitroSource>
   ),
+};
+
+const STATUS_ORDER = ['Active', 'On Leave', 'Inactive'];
+
+const CONTROLLED_COLUMNS: DataVisNitroColumn[] = [
+  'id',
+  'name',
+  'email',
+  'department',
+  {
+    field: 'status',
+    header: 'Status',
+    // Workflow order rather than alphabetical.
+    compare: (a: RowData, b: RowData) =>
+      STATUS_ORDER.indexOf(String(a.status)) -
+      STATUS_ORDER.indexOf(String(b.status)),
+  },
+  'start_date',
+  { field: 'manager', header: 'Manager', visible: false },
+];
+
+const controlButtonClass =
+  'rounded-md border border-gray-300 bg-white px-2.5 py-1 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700';
+
+const ControlledGridDemo = () => {
+  const grid = useRef<DataGridHandle>(null);
+  const [selectedCount, setSelectedCount] = useState(0);
+  const [managerShown, setManagerShown] = useState(false);
+  const [message, setMessage] = useState('');
+
+  const archiveSelected = () => {
+    const names = grid.current?.getSelectedRows().map((row) => row.name) ?? [];
+    setMessage(names.length ? `Archived ${names.join(', ')}` : 'Nothing selected');
+    grid.current?.clearSelection();
+    grid.current?.refresh();
+  };
+
+  const applySavedView = () => {
+    grid.current?.applyColumnState([
+      { field: 'name', hidden: false, pinned: true, width: 200 },
+      { field: 'status', hidden: false, pinned: false },
+      { field: 'department', hidden: false, pinned: false },
+      { field: 'email', hidden: true, pinned: false },
+    ]);
+    grid.current?.setSort([{ field: 'status', direction: 'asc' }]);
+    grid.current?.scrollToRow(0, 'top');
+    setMessage('Applied the “By status” view');
+  };
+
+  const toggleManager = () => {
+    grid.current?.setColumnsVisible(['manager'], !managerShown);
+    setManagerShown(!managerShown);
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={controlButtonClass}
+          onClick={() =>
+            grid.current?.selectRows((row) => row.status === 'On Leave')
+          }
+        >
+          Select on leave
+        </button>
+        <button
+          type="button"
+          className={controlButtonClass}
+          disabled={selectedCount === 0}
+          onClick={archiveSelected}
+        >
+          Archive selected ({selectedCount})
+        </button>
+        <button
+          type="button"
+          className={controlButtonClass}
+          onClick={applySavedView}
+        >
+          Apply saved view
+        </button>
+        <button
+          type="button"
+          className={controlButtonClass}
+          aria-pressed={managerShown}
+          onClick={toggleManager}
+        >
+          Show manager
+        </button>
+        <button
+          type="button"
+          className={controlButtonClass}
+          onClick={() => grid.current?.scrollToRow(49, 'center')}
+        >
+          Scroll to last row
+        </button>
+      </div>
+      <p
+        className="mb-2 min-h-5 text-sm text-gray-600 dark:text-neutral-300"
+        role="status"
+      >
+        {message}
+      </p>
+      <DataVisNitroSource type="http" url="/sample-data.json">
+        <DataVisNitroGrid
+          ref={grid}
+          title="Employees"
+          columns={CONTROLLED_COLUMNS}
+          height="440px"
+          features={{ rowSelection: 'checkbox' }}
+          defaultSort={[{ field: 'name', direction: 'asc' }]}
+          onSelectedRowsChange={(rows) => setSelectedCount(rows.length)}
+          onColumnStateChange={(state) =>
+            setManagerShown(
+              state.some((entry) => entry.field === 'manager' && !entry.hidden)
+            )
+          }
+        />
+      </DataVisNitroSource>
+    </div>
+  );
+};
+
+export const ControlledFromPageCode: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Page code drives the grid through a `ref` (`DataGridHandle`) and change callbacks, as a toolbar or saved-view picker would. **Select on leave** calls `selectRows`; **Archive selected** reads `getSelectedRows()`, then calls `clearSelection()` and `refresh()`; **Apply saved view** calls `applyColumnState` (order, pinned, width, hidden), `setSort` and `scrollToRow(0, \'top\')`; **Show manager** calls `setColumnsVisible` on a column declared `visible: false`. `onSelectedRowsChange` keeps the count current, and `onColumnStateChange` reports column changes made in the grid too. The Status column sorts in workflow order through its `compare` function, and `defaultSort` sets the initial order.',
+      },
+    },
+  },
+  render: () => <ControlledGridDemo />,
 };

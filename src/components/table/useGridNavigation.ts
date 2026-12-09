@@ -105,7 +105,7 @@ function pageSize(table: HTMLTableElement, cell: Cell): number {
 }
 
 /** Keep sticky header / footer from covering a cell scrolled into view. */
-function updateScrollMargins(table: HTMLTableElement) {
+export function updateScrollMargins(table: HTMLTableElement) {
   table.style.setProperty('--wcdv-grid-scroll-mt', `${table.tHead?.offsetHeight ?? 0}px`);
   table.style.setProperty('--wcdv-grid-scroll-mb', `${table.tFoot?.offsetHeight ?? 0}px`);
 }

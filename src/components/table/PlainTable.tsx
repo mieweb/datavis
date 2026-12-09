@@ -395,6 +395,7 @@ export function PlainTable({
   onShowAll,
   onSelectionChange,
   initialSelectedRows,
+  selectedRows,
   className = '',
 }: BaseTableProps) {
   const { t } = useTranslation();
@@ -410,7 +411,7 @@ export function PlainTable({
   // ── Selection state ────────────────────────────
   const checkboxSelection = features.rowSelection === 'checkbox';
   const { selection, setSelection, headerState, toggleRow, toggleAll } =
-    useRowSelection(rows, onSelectionChange, initialSelectedRows);
+    useRowSelection(rows, onSelectionChange, initialSelectedRows, selectedRows);
 
   // ── Detail row expansion state ──────────────────
   const hasDetailRows = Boolean(renderDetailRow);
@@ -506,7 +507,15 @@ export function PlainTable({
 
   // ── Visible columns (filtered + ordered by column config) ──
   const visibleColumns = useMemo(() => {
-    const visible = columns.filter((c) => c.visible !== false && !colConfigCtx.hiddenFields.has(c.field));
+    const configured = colConfigCtx.configuredFields;
+    const widths = colConfigCtx.columnWidths;
+    const visible = columns
+      .filter((c) =>
+        configured?.has(c.field)
+          ? !colConfigCtx.hiddenFields.has(c.field)
+          : c.visible !== false && !colConfigCtx.hiddenFields.has(c.field),
+      )
+      .map((c) => (widths?.[c.field] !== undefined ? { ...c, width: widths[c.field] } : c));
     // If a column order is provided via config context, sort to match it
     if (colConfigCtx.columnOrder.length > 0) {
       const orderIndex = new Map(colConfigCtx.columnOrder.map((f, i) => [f, i]));
@@ -517,7 +526,7 @@ export function PlainTable({
       });
     }
     return visible;
-  }, [columns, colConfigCtx.hiddenFields, colConfigCtx.columnOrder]);
+  }, [columns, colConfigCtx.hiddenFields, colConfigCtx.columnOrder, colConfigCtx.configuredFields, colConfigCtx.columnWidths]);
 
   // ── Pinned column state ──
   const pinnedSet = colConfigCtx.pinnedFields;
@@ -560,9 +569,10 @@ export function PlainTable({
       setColumns((prev) =>
         prev.map((c) => (c.field === field ? { ...c, width } : c)),
       );
+      colConfigCtx.setColumnWidth?.(field, width);
       onColumnResize?.(field, width);
     },
-    [onColumnResize],
+    [onColumnResize, colConfigCtx],
   );
   const { handleResizeMouseDown } = useColumnResize(applyColumnWidth);
 

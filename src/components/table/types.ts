@@ -50,6 +50,12 @@ export interface TableColumn {
   reorderable?: boolean;
   /** Searchable display text for custom-rendered cells. */
   getSearchText?: (value: unknown, row: RowData, column: TableColumn) => string;
+  /**
+   * Custom sort order for this column, comparing whole rows (negative when
+   * `a` sorts first in ascending order). Applies to client-side plain data;
+   * the sort direction is applied on top.
+   */
+  compare?: (a: RowData, b: RowData) => number;
 }
 
 // ───────────────────────────────────────────────────────────
@@ -264,6 +270,12 @@ export interface BaseTableProps {
   /** Seed the row selection on mount (stable row ids) — lets a lifted
       selection survive renderer remounts (e.g. group/pivot round trips) */
   initialSelectedRows?: Set<number>;
+  /**
+   * Controlled selection (stable row ids). When it changes to a different set
+   * the table adopts it and reports it through `onSelectionChange`, so a
+   * host can clear or set the selection from outside.
+   */
+  selectedRows?: ReadonlySet<number>;
 
   // ── Callbacks ──
   /** Sort requested on a column. When `additive` is true (e.g. shift-click), the column is added to / updated within the existing multi-column sort; otherwise it replaces the current sort. */

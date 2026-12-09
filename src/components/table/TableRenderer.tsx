@@ -112,6 +112,8 @@ export interface TableRendererProps {
   onSelectionChange?: (selection: SelectionState) => void;
   /** Seed row selection on mount (stable row ids) */
   initialSelectedRows?: Set<number>;
+  /** Controlled selection (stable row ids); see BaseTableProps.selectedRows */
+  selectedRows?: ReadonlySet<number>;
 }
 
 // ───────────────────────────────────────────────────────────
@@ -153,6 +155,7 @@ export function TableRenderer({
   onShowAll,
   onSelectionChange,
   initialSelectedRows,
+  selectedRows,
 }: TableRendererProps) {
   const { t } = useTranslation();
 
@@ -375,6 +378,7 @@ export function TableRenderer({
           onShowAll={onShowAll}
           onSelectionChange={onSelectionChange}
           initialSelectedRows={initialSelectedRows}
+          selectedRows={selectedRows}
         />
       )}
 

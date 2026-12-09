@@ -8,7 +8,7 @@
  *   (i.e. filtered) row.
  */
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SelectionState, TableRow } from './types';
 
 /** Tri-state of the header select-all checkbox. */
@@ -69,11 +69,22 @@ export interface UseRowSelectionResult {
   toggleAll: () => void;
 }
 
-/** Selection state + checkbox-column handlers for a rendered row set. */
+export function sameRowSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const value of a) if (!b.has(value)) return false;
+  return true;
+}
+
+/**
+ * Selection state + checkbox-column handlers for a rendered row set. When
+ * `controlledSelectedRows` changes to a different set, the selection adopts
+ * it (keeping the active row) and reports it through `onSelectionChange`.
+ */
 export function useRowSelection(
   rows: Pick<TableRow, 'rowNum'>[],
   onSelectionChange?: (selection: SelectionState) => void,
   initialSelectedRows?: Iterable<number>,
+  controlledSelectedRows?: ReadonlySet<number>,
 ): UseRowSelectionResult {
   const [selection, setSelectionState] = useState<SelectionState>(() => ({
     selectedRows: new Set(initialSelectedRows ?? []),
@@ -88,6 +99,15 @@ export function useRowSelection(
     },
     [onSelectionChange],
   );
+
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  useEffect(() => {
+    if (!controlledSelectedRows) return;
+    const current = selectionRef.current;
+    if (sameRowSet(current.selectedRows, controlledSelectedRows)) return;
+    setSelection({ ...current, selectedRows: new Set(controlledSelectedRows) });
+  }, [controlledSelectedRows, setSelection]);
 
   const headerState = useMemo(
     () => headerCheckState(selection.selectedRows, rows),
