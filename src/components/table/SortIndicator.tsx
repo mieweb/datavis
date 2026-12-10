@@ -26,7 +26,7 @@ export function SortIndicator({ direction, index, count = 0 }: SortIndicatorProp
   if (!direction) {
     return (
       <span
-        className="ml-1 inline-flex items-center text-muted-foreground text-xs"
+        className="wcdv-sort-idle ml-1 inline-flex items-center text-muted-foreground text-xs"
         aria-hidden="true"
       >
         <SortGlyphIcon className="text-muted-foreground" />

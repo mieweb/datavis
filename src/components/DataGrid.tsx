@@ -1260,11 +1260,16 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         ...(limitedViewData?.isPlain && globalSearchQuery
           ? { totalRows: globalSearchResultCount }
           : {}),
-        // User-enabled multi-row selection (table options dialog) — only
-        // applied when the embedding code didn't set rowSelection itself
-        ...(childProps.features?.rowSelection === undefined && userRowSelection
-          ? { features: { ...childProps.features, rowSelection: 'checkbox' as const } }
-          : {}),
+        features: {
+          ...childProps.features,
+          // User-enabled multi-row selection (table options dialog) — only
+          // applied when the embedding code didn't set rowSelection itself
+          ...(childProps.features?.rowSelection === undefined && userRowSelection
+            ? { rowSelection: 'checkbox' as const }
+            : {}),
+          // Wrapped/clipped rows, from tableDef and the toolbar switch
+          rowMode,
+        },
         // Track selection so the operations palette receives the selected row
         // data — chained with any handler the consumer supplied. Only plain
         // mode updates the lifted selection, so group/pivot round trips (and
@@ -1306,6 +1311,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       children,
       limitedViewData,
       visuallyFilteredViewData,
+      rowMode,
       rowBatchSize,
       autoShowMore,
       preserveChildViewData,

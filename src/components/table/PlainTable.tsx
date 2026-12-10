@@ -1061,7 +1061,7 @@ export function PlainTable({
                   const isExpanded = hasDetailRows && expandedDetailRows.has(row.rowNum);
                   const zebraClass =
                     features.zebraStripe !== false && rowIdx % 2 === 1
-                      ? 'bg-muted/50'
+                      ? 'wcdv-tr-zebra bg-muted/50'
                       : '';
 
                   return (

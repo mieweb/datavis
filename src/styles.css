@@ -1,9 +1,30 @@
-:root {
-  --color-datavis-a11y-text: var(--color-neutral-600);
+/* Theme tokens. Hosts on @mieweb/ui's Tailwind 4 theme define `--color-*`;
+   hosts on its Tailwind preset only define the `--mieweb-*` tokens behind them,
+   so fall back to those (same defaults as @mieweb/ui) or every rule below that
+   uses a token is dropped. Redeclared for dark scopes so they re-resolve there. */
+:root,
+:is(.dark, [data-theme='dark']) {
+  --wcdv-background: var(--color-background, var(--mieweb-background, #ffffff));
+  --wcdv-foreground: var(--color-foreground, var(--mieweb-foreground, #171717));
+  --wcdv-card: var(--color-card, var(--mieweb-card, #ffffff));
+  --wcdv-border: var(--color-border, var(--mieweb-border, #e5e7eb));
+  --wcdv-muted-foreground: var(
+    --color-muted-foreground,
+    var(--mieweb-muted-foreground, #494949)
+  );
+  --wcdv-primary: var(--color-primary, var(--mieweb-primary-500, #27aae1));
+  --wcdv-ring: var(--color-ring, var(--mieweb-ring, var(--wcdv-primary)));
+  --color-datavis-a11y-text: var(
+    --color-neutral-600,
+    var(--mieweb-neutral-600, #525252)
+  );
 }
 
 :is(.dark, [data-theme='dark']) {
-  --color-datavis-a11y-text: var(--color-neutral-400);
+  --color-datavis-a11y-text: var(
+    --color-neutral-400,
+    var(--mieweb-neutral-400, #a3a3a3)
+  );
 }
 
 .wcdv-pin-separator {
@@ -42,9 +63,9 @@
 
 :is(.dark, [data-theme='dark'])
   :is(.wcdv-grid, .wcdv-slider, .wcdv-graph section) {
-  background-color: var(--color-background) !important;
-  border-color: var(--color-border) !important;
-  color: var(--color-foreground) !important;
+  background-color: var(--wcdv-background) !important;
+  border-color: var(--wcdv-border) !important;
+  color: var(--wcdv-foreground) !important;
 }
 
 :is(.dark, [data-theme='dark'])
@@ -62,13 +83,13 @@
     .wcdv-aggregate-entry,
     .wcdv-pivot-table thead th
   ) {
-  background-color: var(--color-card) !important;
-  border-color: var(--color-border) !important;
+  background-color: var(--wcdv-card) !important;
+  border-color: var(--wcdv-border) !important;
 }
 
 :is(.dark, [data-theme='dark'])
   :is(.wcdv-title, .wcdv-td, .wcdv-grid table, .wcdv-group-header) {
-  color: var(--color-foreground) !important;
+  color: var(--wcdv-foreground) !important;
 }
 
 :is(.dark, [data-theme='dark'])
@@ -78,30 +99,30 @@
     .wcdv-table-footer,
     .wcdv-pivot-table thead th
   ) {
-  color: var(--color-muted-foreground) !important;
+  color: var(--wcdv-muted-foreground) !important;
 }
 
 :is(.dark, [data-theme='dark']) :is(.wcdv-tr, .wcdv-td) {
-  border-color: var(--color-border) !important;
+  border-color: var(--wcdv-border) !important;
 }
 
-:is(.dark, [data-theme='dark']) .wcdv-tr:nth-child(even) {
+:is(.dark, [data-theme='dark']) .wcdv-tr-zebra {
   background-color: color-mix(
     in srgb,
-    var(--color-card) 50%,
+    var(--wcdv-card) 50%,
     transparent
   ) !important;
 }
 
 :is(.dark, [data-theme='dark']) :is(.wcdv-toolbar, .wcdv-operations-palette) {
-  background-color: var(--color-background) !important;
-  border-color: var(--color-border) !important;
+  background-color: var(--wcdv-background) !important;
+  border-color: var(--wcdv-border) !important;
 }
 
 :is(.dark, [data-theme='dark']) .wcdv-loading-overlay {
   background-color: color-mix(
     in srgb,
-    var(--color-background) 70%,
+    var(--wcdv-background) 70%,
     transparent
   ) !important;
 }
@@ -109,18 +130,18 @@
 :is(.dark, [data-theme='dark']) .wcdv-table-progress {
   background-color: color-mix(
     in srgb,
-    var(--color-primary) 10%,
-    var(--color-background)
+    var(--wcdv-primary) 10%,
+    var(--wcdv-background)
   ) !important;
   border-color: color-mix(
     in srgb,
-    var(--color-primary) 20%,
-    var(--color-border)
+    var(--wcdv-primary) 20%,
+    var(--wcdv-border)
   ) !important;
 }
 
 :is(.dark, [data-theme='dark']) .wcdv-graph .border-gray-200 {
-  border-color: var(--color-border) !important;
+  border-color: var(--wcdv-border) !important;
 }
 
 :is(.dark, [data-theme='dark'])
@@ -131,7 +152,7 @@
     .recharts-legend-item-text,
     .recharts-tooltip-label
   ) {
-  color: var(--color-foreground) !important;
+  color: var(--wcdv-foreground) !important;
 }
 
 :is(.dark, [data-theme='dark'])
@@ -141,7 +162,7 @@
 }
 
 :is(.dark, [data-theme='dark']) .wcdv-graph .recharts-cartesian-grid line {
-  stroke: var(--color-border) !important;
+  stroke: var(--wcdv-border) !important;
 }
 
 :is(.dark, [data-theme='dark'])
@@ -154,9 +175,9 @@
 }
 
 :is(.dark, [data-theme='dark']) .wcdv-graph .recharts-default-tooltip {
-  background-color: var(--color-card) !important;
-  border-color: var(--color-border) !important;
-  color: var(--color-foreground) !important;
+  background-color: var(--wcdv-card) !important;
+  border-color: var(--wcdv-border) !important;
+  color: var(--wcdv-foreground) !important;
 }
 
 /* Keyboard grid navigation (useGridNavigation): visible focus on the active
@@ -166,7 +187,7 @@ table[data-grid-nav] :is(td, th):focus {
 }
 
 table[data-grid-nav] :is(td, th):focus-visible {
-  outline: 2px solid var(--color-ring, var(--color-primary, #2563eb));
+  outline: 2px solid var(--wcdv-ring);
   outline-offset: -2px;
 }
 

@@ -247,7 +247,7 @@ export function PivotTable({
               rowVals.map((rowVal, rowIdx) => {
                 const zebraClass =
                   features.zebraStripe !== false && rowIdx % 2 === 1
-                    ? 'bg-muted/50'
+                    ? 'wcdv-tr-zebra bg-muted/50'
                     : '';
 
                 return (

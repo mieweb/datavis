@@ -601,6 +601,10 @@ function HarnessGrid({
       // `?groupMode=summary` lets specs exercise the group-summary renderer.
       groupMode: (new URLSearchParams(window.location.search).get('groupMode') === 'summary' ? 'summary' : 'detail') as 'summary' | 'detail',
       whenGroup: { showTotalRow: true, showExpandedGroups: true, pinRowvals: false },
+      // `?rowMode=clipped` keeps each row to one line.
+      ...(new URLSearchParams(window.location.search).get('rowMode') === 'clipped'
+        ? { rowMode: 'clipped' as const }
+        : {}),
     }),
     [],
   );

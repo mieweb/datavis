@@ -170,7 +170,7 @@ export function GroupSummaryTable({
                 const meta = groups[groupKey];
                 const zebraClass =
                   features.zebraStripe !== false && idx % 2 === 1
-                    ? 'bg-muted/50'
+                    ? 'wcdv-tr-zebra bg-muted/50'
                     : '';
 
                 return (
