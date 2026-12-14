@@ -172,7 +172,14 @@ Use **Grid actions** to download the visible columns or copy them to the clipboa
 Both actions use the same CSV, column order, locale and date formats. The exporter
 prefixes formula-like text and headings with an apostrophe so they remain text
 in spreadsheets. Actual numbers, including negative balances, keep their numeric
-format. The data in the grid and in the source remains unchanged.
+format. The grid and its source data stay unchanged.
+
+To choose a date format with the keyboard, tab to a column's resize handle
+and press **Shift+F10**. Use the arrow keys to reach **Date Format**, then
+**Enter** to open the list and select a preset. **Escape** returns focus to
+the parent menu. In a short window the choices scroll within the menu.
+
+![Demo grid showing ISO hire dates with Download CSV highlighted](docs/screenshots/grid-export.png)
 
 ### Plain-Mode Global Search
 
