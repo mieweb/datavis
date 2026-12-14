@@ -38,7 +38,7 @@ test.describe('Aggregate control in default mode', () => {
       .getByRole('group', { name: 'Group' })
       .getByRole('button', { name: /Add field/ })
       .click();
-    await page.getByRole('menuitem', { name: /Department/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Department/ }).click();
     await expect.poll(async () => (await getState(page)).mode).toBe('group');
 
     // Select the Sum function. Because it needs a field, it must NOT commit yet
@@ -83,7 +83,7 @@ test.describe('Aggregate control in minimal mode', () => {
       .getByRole('group', { name: 'Group' })
       .getByRole('button', { name: /Add field/ })
       .click();
-    await page.getByRole('menuitem', { name: /Department/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Department/ }).click();
     await expect.poll(async () => (await getState(page)).mode).toBe('group');
 
     await page.getByRole('combobox', { name: /Add aggregate/ }).click();

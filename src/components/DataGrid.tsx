@@ -932,8 +932,8 @@ export function DataGrid({
       rowNum: idx,
       data: row as Record<string, unknown>,
     }));
-    return { csv: rowsToCsv(rows, visibleCols, locale), visibleCols, rows };
-  }, [viewState.data, columnConfigs, allColumns, locale]);
+    return { csv: rowsToCsv(rows, visibleCols, locale, dateFormats), visibleCols, rows };
+  }, [viewState.data, columnConfigs, allColumns, locale, dateFormats]);
 
   const handleExportCsv = useCallback(() => {
     const result = getExportCsv();

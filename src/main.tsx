@@ -6,7 +6,7 @@
  * 3. Large (5K) — 5 000 rows, 33 columns (financial ledger + inventory)
  */
 
-import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { lazy, Suspense, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ExternalLink } from 'lucide-react';
 import { Tabs, TabsList, TabsTrigger } from '@mieweb/ui/components/Tabs';
@@ -16,7 +16,6 @@ import { DataGrid } from './components/DataGrid';
 import type { GridMode } from './components/DataGrid';
 import { GraphView } from './components/GraphView';
 import { TableRenderer } from './components/table/TableRenderer';
-import { DataVisNitroChat } from './components/chat';
 import type { TableColumn } from './components/table/types';
 import type { ColumnFilterConfig } from './components/filters/types';
 import type { GraphConfig } from './components/graph';
@@ -30,6 +29,11 @@ import { LanguageSelector } from './components/LanguageSelector';
 import { GridAssistant } from './assistant';
 import type { GridAssistantColumn } from './assistant';
 import { toLegacyAggregateSpec } from './adapters/wcdatavis-interop';
+
+// The optional chat entry loads Markdown peers. Keep them out of grid-only sessions.
+const DataVisNitroChat = lazy(() => import('./components/chat').then(({ DataVisNitroChat }) => ({
+  default: DataVisNitroChat,
+})));
 
 // Seed the Ozwell runtime config from Vite env vars (see .env.example).
 // @mieweb/ui reads `window.__ozwell` (which takes precedence over the
@@ -478,13 +482,15 @@ function ChatDemo({
         </div>
       ) : (
         <div className="rounded-lg border border-border bg-card p-2">
-          <DataVisNitroChat
-            viewData={viewState.data}
-            columns={columns}
-            title={title}
-            currentSender="Dr. Alice Nguyen"
-            className="h-[32rem]"
-          />
+          <Suspense fallback={null}>
+            <DataVisNitroChat
+              viewData={viewState.data}
+              columns={columns}
+              title={title}
+              currentSender="Dr. Alice Nguyen"
+              className="h-[32rem]"
+            />
+          </Suspense>
         </div>
       )}
     </div>

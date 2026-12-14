@@ -2,7 +2,7 @@
  * Unit tests for export-utils — CSV generation, download, and clipboard helpers.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { rowsToCsv, buildCsvFilename } from './export-utils';
 import type { TableRow, TableColumn } from './table/types';
 
@@ -82,6 +82,28 @@ describe('rowsToCsv', () => {
     expect(lines[1]).toBe('1,,');
   });
 
+  it('preserves formula-like text in headers and cells without changing numeric values', () => {
+    const fields: TableColumn[] = [
+      { field: 'code', header: '=Code' },
+      { field: 'note', header: 'Note' },
+      { field: 'balance', header: 'Balance' },
+    ];
+    const csv = rowsToCsv([
+      { rowNum: 0, data: { code: '+0123', note: '=@name, "quoted"', balance: -35 } },
+      { rowNum: 1, data: { code: '@name', note: '-2+3', balance: 0 } },
+    ], fields, 'en-US');
+    expect(csv).toBe([
+      "'=Code,Note,Balance",
+      `'+0123,"'=@name, ""quoted""",-35`,
+      "'@name,'-2+3,0",
+    ].join('\r\n'));
+  });
+
+  it.each(['\ttext', ' =1', "'+23", '\uFEFF@name'])('retains leading characters in %j', (text) => {
+    expect(rowsToCsv([{ rowNum: 0, data: { code: text } }], [{ field: 'code', header: 'code' }]))
+      .toBe(`code\r\n'${text}`);
+  });
+
   it('respects column order', () => {
     const reversedCols: TableColumn[] = [
       { field: 'salary', header: 'Salary' },
@@ -104,6 +126,18 @@ describe('rowsToCsv', () => {
     const lines = csv.split('\r\n');
     // Default short format: MM/DD/YY (use noon to avoid timezone shift)
     expect(lines[1]).toBe('03/14/19');
+  });
+
+  it.each(['America/Phoenix', 'UTC', 'Asia/Tokyo'])('matches selected dates in %s', (zone) => {
+    vi.stubEnv('TZ', zone);
+    try {
+      const fields: TableColumn[] = [{ field: 'day', header: 'Day', typeInfo: { type: 'date' } }];
+      const records = [{ rowNum: 0, data: { day: '2026-11-01' } }];
+      expect(rowsToCsv(records, fields, 'en-US', { day: 'iso' })).toBe('Day\r\n2026-11-01');
+      expect(rowsToCsv(records, fields, 'en-US')).toBe('Day\r\n11/01/26');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('escapes header values containing special characters', () => {

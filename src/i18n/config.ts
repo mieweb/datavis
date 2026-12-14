@@ -63,4 +63,10 @@ export function ensureI18nInit() {
 
 ensureI18nInit();
 
+/** Set the language of the controls when the host application selects a language. */
+export async function setDataVisLanguage(language: string): Promise<void> {
+  const instance = ensureI18nInit();
+  if (instance.language !== language) await instance.changeLanguage(language);
+}
+
 export default i18n;

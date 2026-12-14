@@ -12,8 +12,13 @@ import { formatCellValue, type DateFormatPreset } from './table/format-cell';
 // CSV generation
 // ───────────────────────────────────────────────────────────
 
-/** Escape a cell value per RFC 4180: wrap in quotes if it contains comma, quote, or newline. */
-function escapeCsvCell(value: string): string {
+/** Keep text literal in spreadsheets, then apply RFC 4180 quoting. */
+function escapeCsvCell(value: string, isText = true): string {
+  // CSV quotes protect delimiters but spreadsheets can still evaluate the
+  // parsed string. Keep real numbers numeric, including negative values.
+  if (isText && /^['\p{Zs}\uFEFF]*[=+\-@\t\r\n]/u.test(value)) {
+    value = `'${value}`;
+  }
   if (value.includes('"') || value.includes(',') || value.includes('\n') || value.includes('\r')) {
     return `"${value.replace(/"/g, '""')}"`;
   }
@@ -40,7 +45,7 @@ export function rowsToCsv(
       .map((col) => {
         const raw = row.data[col.field];
         const formatted = formatCellValue(raw, col.typeInfo, locale, dateFormats?.[col.field]);
-        return escapeCsvCell(formatted);
+        return escapeCsvCell(formatted, typeof raw !== 'number');
       })
       .join(','),
   );

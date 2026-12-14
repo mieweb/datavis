@@ -164,6 +164,7 @@ function HeaderCell({
       onDragEnd={() => onHeaderDragEnd?.()}
       className={`wcdv-th relative select-none border-b border-r border-border bg-muted px-2 py-1 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground cursor-grab active:cursor-grabbing${isLastPinned ? ' wcdv-pin-separator' : ''}`}
       scope="col"
+      data-column-field={column.field}
       aria-sort={
         sortDir === 'asc'
           ? 'ascending'
@@ -689,6 +690,22 @@ export function PlainTable({
     [features.headerContextMenu, onHeaderContextMenu],
   );
 
+  // Browsers differ on whether Shift+F10 opens a native context menu.
+  // Respect a consumer's custom menu and the grid's existing navigation.
+  function onGridKeyDown(event: React.KeyboardEvent<HTMLTableElement>) {
+    if (!onHeaderContextMenu && features.headerContextMenu !== false &&
+        (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+      const header = (event.target as HTMLElement).closest<HTMLElement>('th[data-column-field]');
+      if (header?.dataset.columnField) {
+        event.preventDefault();
+        const { left, bottom } = header.getBoundingClientRect();
+        setContextMenu({ open: true, field: header.dataset.columnField, position: { x: left, y: bottom } });
+        return;
+      }
+    }
+    handleKeyDown(event);
+  }
+
   // Build default context menu items
   const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
     const col = columns.find((c) => c.field === contextMenu.field);
@@ -882,7 +899,7 @@ export function PlainTable({
             role="grid"
             aria-colcount={visibleColumns.length + leadingCells}
             aria-rowcount={(totalRows ?? rows.length) + expandedVisibleCount}
-            onKeyDown={features.keyboardNav !== false ? handleKeyDown : undefined}
+            onKeyDown={features.keyboardNav !== false ? onGridKeyDown : undefined}
             tabIndex={features.keyboardNav !== false ? 0 : undefined}
           >
             <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.PLAIN.ROW_MODE') }) || 'Data table: Plain'}</caption>
