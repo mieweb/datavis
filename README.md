@@ -166,6 +166,14 @@ src/
 | `BooleanFilter` | Checkbox filter for boolean columns |
 | `FilterContext` | React context for dynamic filter management (add/remove from column headers) |
 
+### CSV and clipboard
+
+Use **Grid actions** to download the visible columns or copy them to the clipboard.
+Both actions use the same CSV, column order, locale and date formats. The exporter
+prefixes formula-like text and headings with an apostrophe so they remain text
+in spreadsheets. Actual numbers, including negative balances, keep their numeric
+format. The data in the grid and in the source remains unchanged.
+
 ### Plain-Mode Global Search
 
 The plain grid toolbar includes a debounced global search that visually narrows the rows already returned by ACE. It searches formatted display text across visible columns before NITRO's row display limit, so matches beyond the first rendered batch are included. Existing per-column ACE filters run first, and global search narrows their result without changing the ACE filter specification or rerunning grouping, pivoting, aggregation, sorting, or data acquisition.
@@ -232,7 +240,12 @@ The adapter layer bridges the legacy `wcdatavis` data-processing objects into Re
 
 ## Internationalization (i18n)
 
-Translations are stored as tab-separated key/value pairs in TSV files. The English source of truth is `src/i18n/en-US.tsv`.
+Call `await setDataVisLanguage('es-MX')` from `@mieweb/datavis` when a host app
+switches languages. This changes controls across the shared DataVis instance.
+Set the grid's `locale` prop to control number and date formatting.
+
+English translations live in `src/i18n/en-US.json` with additional languages
+in `src/i18n/locales/`.
 
 **Supported locales:** en-US, es-MX, fr-FR, id-ID, nl-NL, pt-BR, ru-RU, th-TH, vi-VN, zh-Hans-CN
 

@@ -10,6 +10,8 @@ import { ensureI18nInit } from './i18n/config';
 // Ensure locale resources are registered when consumers import from package root.
 ensureI18nInit();
 
+export { setDataVisLanguage } from './i18n/config';
+
 // Adapter layer
 export {
   EventBridge,
