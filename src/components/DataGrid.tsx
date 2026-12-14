@@ -47,6 +47,7 @@ import { getStableRowId } from './table/row-identity';
 import type { TableColumn, MultiSortSpec, RowData, SortDirection, SelectionState } from './table/types';
 import { sameRowSet } from './table/useRowSelection';
 import { updateScrollMargins } from './table/useGridNavigation';
+import { clampColumnWidth, measureColumnWidth } from './table/column-autosize';
 import {
   mergeColumnState,
   sortRowsWithColumnCompare,
@@ -1241,6 +1242,17 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     onSelectedRowsChange?.(selectedRowDataRef.current);
   }, [selectedRowNums, onSelectedRowsChange]);
 
+  // ── Filter status ──────────────────────────────
+  const hasActiveFilter = useMemo(() => {
+    // Check if view has an active filter
+    try {
+      const filterSpec = (view as unknown as Record<string, unknown>).filterSpec;
+      return filterSpec != null || Boolean(globalSearchQuery.trim());
+    } catch {
+      return false;
+    }
+  }, [viewState.data, globalSearchQuery]);
+
   const renderedChildren = useMemo(
     () => Children.map(children, (child) => {
       if (!isValidElement(child) || typeof child.type === 'string') {
@@ -1257,6 +1269,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         dateFormats,
         onDateFormatChange: handleDateFormatChange,
         globalSearchQuery,
+        filtered: childProps.filtered ?? hasActiveFilter,
         ...(limitedViewData?.isPlain && globalSearchQuery
           ? { totalRows: globalSearchResultCount }
           : {}),
@@ -1331,6 +1344,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       handleDateFormatChange,
       globalSearchQuery,
       globalSearchResultCount,
+      hasActiveFilter,
     ],
   );
 
@@ -1669,17 +1683,6 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     return filterGroupFunctionsForType(groupFunctionDefs, fieldType);
   }, [groupFnField, controlFields, groupFunctionDefs]);
 
-  // ── Filter status ──────────────────────────────
-  const hasActiveFilter = useMemo(() => {
-    // Check if view has an active filter
-    try {
-      const filterSpec = (view as unknown as Record<string, unknown>).filterSpec;
-      return filterSpec != null || Boolean(globalSearchQuery.trim());
-    } catch {
-      return false;
-    }
-  }, [viewState.data, globalSearchQuery]);
-
   const clearFilter = useCallback(() => {
     viewState.clearFilter();
     clearGlobalSearch();
@@ -1754,8 +1757,8 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
   // The handle is created once and reads this ref, so hosts that keep it (as
   // AG Grid's gridApi is kept) never call stale closures. Writes update the ref
   // too, so several calls in one tick build on each other.
-  const handleStateRef = useRef({ selectedRowData, rowsById, sorts, columnState, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow });
-  handleStateRef.current = { selectedRowData, rowsById, sorts, columnState, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow };
+  const handleStateRef = useRef({ selectedRowData, rowsById, sorts, columnState, allColumns, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow });
+  handleStateRef.current = { selectedRowData, rowsById, sorts, columnState, allColumns, visibleRowCount, rowBatchSize, view, applySort, commitColumnState, scrollRenderedRow };
 
   useImperativeHandle(ref, () => {
     const latest = () => handleStateRef.current;
@@ -1784,6 +1787,22 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       setColumnsVisible: (fields, visible) => {
         const targets = new Set(fields);
         commit(latest().columnState.map((entry) => (targets.has(entry.field) ? { ...entry, hidden: !visible } : entry)));
+      },
+      autoSizeColumns: (fields) => {
+        const table = rootRef.current?.querySelector<HTMLTableElement>('.wcdv-plain-table table');
+        if (!table) return;
+        const { columnState: current, allColumns: columns } = latest();
+        const targets = fields ? new Set(fields) : null;
+        let changed = false;
+        const next = current.map((entry) => {
+          if (entry.hidden || (targets && !targets.has(entry.field))) return entry;
+          const measured = measureColumnWidth(table, entry.field);
+          if (measured === null) return entry;
+          changed = true;
+          const column = columns?.find((c) => c.field === entry.field) ?? {};
+          return { ...entry, width: clampColumnWidth(measured, column) };
+        });
+        if (changed) commit(next);
       },
       scrollToRow: (index, align = 'nearest') => {
         const { rowsById: rows, visibleRowCount: shown, rowBatchSize: batch } = latest();

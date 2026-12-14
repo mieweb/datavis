@@ -17,7 +17,7 @@
  * - Wrapped vs clipped row mode
  */
 
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, Fragment } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useId, Fragment } from 'react';
 import { Button } from '@mieweb/ui/components/Button';
 import { Checkbox } from '@mieweb/ui/components/Checkbox';
 
@@ -43,7 +43,9 @@ import { useLocale } from '../../i18n';
 import { Filter } from 'lucide-react';
 import { CalendarIcon, ChevronGlyphIcon, DisclosureGlyphIcon, IconButton, SearchIcon, TableActionButton } from '../ui';
 import { SortIndicator } from './SortIndicator';
-import { formatCellValue, formatAggregateNumber, DATE_FORMAT_PRESETS, type DateFormatPreset } from './format-cell';
+import { customCellContent, formatCellValue, formatAggregateNumber, DATE_FORMAT_PRESETS, type DateFormatPreset } from './format-cell';
+import { CellTooltipLayer, type CellTooltipController } from './CellTooltipLayer';
+import { clampColumnWidth, measureColumnWidth } from './column-autosize';
 import { COLUMN_DRAG_MIME } from '../controls/column-drag';
 import { cellMatchesGlobalSearch, splitHighlightedText } from '../global-search/search-utils';
 
@@ -96,6 +98,8 @@ interface HeaderCellProps {
   ) => void;
   /** Set the column width directly (keyboard resizing) */
   onResize?: (field: string, width: number) => void;
+  /** Fit the column to its content (double-click on the resize handle) */
+  onAutoSize?: (field: string) => void;
   onContextMenu?: (field: string, event: React.MouseEvent) => void;
   /** Which side to show the insertion indicator on, if any */
   insertIndicator?: InsertSide | null;
@@ -119,6 +123,7 @@ function HeaderCell({
   onSort,
   onResizeStart,
   onResize,
+  onAutoSize,
   onContextMenu,
   insertIndicator,
   onHeaderDragStart,
@@ -130,6 +135,7 @@ function HeaderCell({
   const { t } = useTranslation();
   const thRef = useRef<HTMLTableCellElement>(null);
   const filterCtx = useFilterContext();
+  const descriptionId = useId();
 
   const style: React.CSSProperties = {
     width: column.width,
@@ -170,9 +176,11 @@ function HeaderCell({
       onDragEnd={() => onHeaderDragEnd?.()}
       className={`wcdv-th relative select-none border-b border-r border-border bg-muted px-2 py-1 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground cursor-grab active:cursor-grabbing${isLastPinned ? ' wcdv-pin-separator' : ''}`}
       scope="col"
+      data-field={column.field}
       // Name the header by its column only; the sort/filter controls inside
       // would otherwise be folded into every announcement of the column.
       aria-label={column.header}
+      aria-describedby={column.description ? descriptionId : undefined}
       aria-sort={
         sortDir === 'asc'
           ? 'ascending'
@@ -198,9 +206,17 @@ function HeaderCell({
           className="flex h-auto flex-1 min-w-0 items-center justify-start gap-0.5 bg-transparent p-0 text-left text-inherit font-inherit uppercase tracking-wider shadow-none hover:bg-transparent"
           onClick={handleClick}
           tabIndex={-1}
-          title={t('TABLE.SORT_MULTI_HINT') || 'Click to sort. Shift+click to add to the sort.'}
+          // A column description shows in the table's tooltip instead.
+          title={column.description ? undefined : t('TABLE.SORT_MULTI_HINT') || 'Click to sort. Shift+click to add to the sort.'}
         >
-          <span className="truncate">{column.header}</span>
+          {column.renderHeader ? (
+            // Inline so the sort indicator stays on the same line as block-level header content.
+            <span className="inline-flex min-w-0 max-w-full items-center align-middle">
+              {column.renderHeader(column)}
+            </span>
+          ) : (
+            <span className="truncate">{column.header}</span>
+          )}
           {(column.sortable !== false) && (
             <SortIndicator direction={sortDir} index={sortIndex} count={sortCount} />
           )}
@@ -233,6 +249,11 @@ function HeaderCell({
           </IconButton>
         ) : null}
       </div>
+      {column.description && (
+        <span id={descriptionId} className="sr-only">
+          {column.description}
+        </span>
+      )}
 
       {/* Resize handle */}
       {resizable && (
@@ -245,6 +266,10 @@ function HeaderCell({
             const actualWidth = offsetW ?? propW ?? 100;
             console.log('[resize-start]', column.field, { offsetW, propW, actualWidth, thRef: thRef.current });
             onResizeStart?.(column.field, actualWidth, e);
+          }}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            onAutoSize?.(column.field);
           }}
           onKeyDown={(e) => {
             if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
@@ -377,6 +402,10 @@ export function PlainTable({
   totalRows,
   limit,
   formatCell,
+  getRowClassName,
+  getRowStyle,
+  emptyState,
+  filtered = false,
   dateFormats: controlledDateFormats,
   onDateFormatChange,
   globalSearchQuery = '',
@@ -406,7 +435,23 @@ export function PlainTable({
   const colConfigCtx = useColumnConfig();
 
   // ── Column state ───────────────────────────────
-  const [columns, setColumns] = useState<TableColumn[]>(initialColumns);
+  // Widths and hides made in this table, over the columns from props. Columns
+  // are re-derived each render so their callbacks (renderCell, tooltip…) stay current.
+  const [columnOverrides, setColumnOverrides] = useState<
+    Record<string, Pick<TableColumn, 'width' | 'visible'>>
+  >({});
+  const columns = useMemo(
+    () =>
+      initialColumns.map((c) =>
+        columnOverrides[c.field] ? { ...c, ...columnOverrides[c.field] } : c,
+      ),
+    [initialColumns, columnOverrides],
+  );
+  const overrideColumn = useCallback(
+    (field: string, override: Pick<TableColumn, 'width' | 'visible'>) =>
+      setColumnOverrides((prev) => ({ ...prev, [field]: { ...prev[field], ...override } })),
+    [],
+  );
 
   // ── Selection state ────────────────────────────
   const checkboxSelection = features.rowSelection === 'checkbox';
@@ -566,13 +611,11 @@ export function PlainTable({
   const applyColumnWidth = useCallback(
     (field: string, width: number) => {
       console.log('[PlainTable] onResize callback', { field, width });
-      setColumns((prev) =>
-        prev.map((c) => (c.field === field ? { ...c, width } : c)),
-      );
+      overrideColumn(field, { width });
       colConfigCtx.setColumnWidth?.(field, width);
       onColumnResize?.(field, width);
     },
-    [onColumnResize, colConfigCtx],
+    [onColumnResize, colConfigCtx, overrideColumn],
   );
   const { handleResizeMouseDown } = useColumnResize(applyColumnWidth);
 
@@ -714,6 +757,63 @@ export function PlainTable({
     },
   });
 
+  // ── Column auto-size ──────────────────────────
+  const autoSizeColumn = useCallback(
+    (field: string) => {
+      const table = gridRef.current;
+      const column = visibleColumns.find((c) => c.field === field);
+      if (!table || !column) return;
+      const width = measureColumnWidth(table, field);
+      if (width !== null) applyColumnWidth(field, clampColumnWidth(width, column));
+    },
+    [visibleColumns, applyColumnWidth],
+  );
+
+  // ── Cell and header tooltips ──────────────────
+  // One shared tooltip; the lookups go through a ref so the handlers stay
+  // stable and hovering never re-renders the table.
+  const tooltipRef = useRef<CellTooltipController>(null);
+  const hasTooltips = visibleColumns.some((c) => c.tooltip || c.description);
+  const tooltipLookupRef = useRef({ rows, visibleColumns });
+  tooltipLookupRef.current = { rows, visibleColumns };
+  const resolveTooltip = useCallback((anchor: HTMLElement): React.ReactNode => {
+    const { rows: currentRows, visibleColumns: currentColumns } = tooltipLookupRef.current;
+    const column = currentColumns.find((c) => c.field === anchor.dataset.field);
+    if (!column) return null;
+    if (anchor.tagName === 'TH') return column.description;
+    const rowNum = (anchor.parentElement as HTMLElement | null)?.dataset.rowNum;
+    const row = currentRows.find((r) => String(r.rowNum) === rowNum);
+    if (!row || !column.tooltip) return null;
+    return column.tooltip(row.data[column.field], row.data, column);
+  }, []);
+  /** The header or data cell of this table that an event happened in. */
+  const tooltipAnchorOf = (target: EventTarget): HTMLElement | null => {
+    const anchor = (target as Element).closest?.<HTMLElement>('th[data-field], td[data-field]');
+    return anchor && anchor.closest('table') === gridRef.current ? anchor : null;
+  };
+  const tooltipHandlers = hasTooltips
+    ? {
+        onMouseOver: (e: React.MouseEvent) => {
+          const anchor = tooltipAnchorOf(e.target);
+          if (!anchor) tooltipRef.current?.hide();
+          else tooltipRef.current?.hover(anchor, resolveTooltip, { describe: anchor.tagName !== 'TH' });
+        },
+        onMouseLeave: () => tooltipRef.current?.hide(),
+        onMouseDown: () => tooltipRef.current?.hide(),
+        // Keyboard navigation focuses the cell itself.
+        onFocus: (e: React.FocusEvent) => {
+          const anchor = tooltipAnchorOf(e.target);
+          if (anchor && anchor === e.target) {
+            tooltipRef.current?.focus(anchor, resolveTooltip, { describe: anchor.tagName !== 'TH' });
+          }
+        },
+        onBlur: () => tooltipRef.current?.hide(),
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (e.key === 'Escape') tooltipRef.current?.hide();
+        },
+      }
+    : undefined;
+
   // ── Row click handler ─────────────────────────
   const handleRowClick = useCallback(
     (row: TableRow, event: React.MouseEvent) => {
@@ -778,11 +878,7 @@ export function PlainTable({
         onClick: () => {
           // Notify DataGrid via context so column config dialog stays in sync
           colConfigCtx.setColumnHidden(col.field, true);
-          setColumns((prev) =>
-            prev.map((c) =>
-              c.field === col.field ? { ...c, visible: false } : c,
-            ),
-          );
+          overrideColumn(col.field, { visible: false });
         },
       },
       {
@@ -814,7 +910,7 @@ export function PlainTable({
     }
 
     return items;
-  }, [contextMenu.field, columns, t, onSort, dateFormats, setDateFormat, colConfigCtx, pinnedSet]);
+  }, [contextMenu.field, columns, t, onSort, dateFormats, setDateFormat, colConfigCtx, pinnedSet, overrideColumn]);
 
   // ── Limit / Show More ─────────────────────────
   const isLimited = limit && totalRows && rows.length < totalRows;
@@ -895,24 +991,27 @@ export function PlainTable({
   }, [isConstrained, features.stickyHeaders, isLimited, limit?.autoShowMore, onShowMore]);
 
   // ── Cell rendering ────────────────────────────
+  /** A cell's content, and whether a custom renderer (not the default) made it. */
   const renderCell = useCallback(
-    (row: TableRow, column: TableColumn): React.ReactNode => {
+    (row: TableRow, column: TableColumn): { content: React.ReactNode; custom: boolean } => {
       const value = row.data[column.field];
-      if (formatCell) {
-        return formatCell(value, row.data, column);
-      }
+      const custom = customCellContent(column, value, row.data, formatCell);
+      if (custom !== undefined) return { content: custom, custom: true };
       const displayText = formatCellValue(value, column.typeInfo, locale, dateFormats[column.field]);
-      if (!globalSearchQuery) return displayText;
+      if (!globalSearchQuery) return { content: displayText, custom: false };
 
-      return splitHighlightedText(displayText, globalSearchQuery, locale).map((part, index) =>
-        part.match ? (
-          <mark key={index} className="wcdv-search-match">
-            {part.text}
-          </mark>
-        ) : (
-          <Fragment key={index}>{part.text}</Fragment>
+      return {
+        custom: false,
+        content: splitHighlightedText(displayText, globalSearchQuery, locale).map((part, index) =>
+          part.match ? (
+            <mark key={index} className="wcdv-search-match">
+              {part.text}
+            </mark>
+          ) : (
+            <Fragment key={index}>{part.text}</Fragment>
+          ),
         ),
-      );
+      };
     },
     [formatCell, locale, dateFormats, globalSearchQuery],
   );
@@ -939,9 +1038,10 @@ export function PlainTable({
     >
       <div
         ref={scrollContainerRef}
-        className={`flex-1 min-h-0 overflow-x-auto${isConstrained ? ' overflow-y-auto' : ''}`}
+        className={`wcdv-table-scroll flex-1 min-h-0 overflow-x-auto${isConstrained ? ' overflow-y-auto' : ''}`}
         data-testid="plain-table-scroll"
         onScroll={handleScroll}
+        {...tooltipHandlers}
       >
           <table
             ref={gridRef}
@@ -1028,6 +1128,7 @@ export function PlainTable({
                       onSort={onSort}
                       onResizeStart={handleResizeMouseDown}
                       onResize={applyColumnWidth}
+                      onAutoSize={autoSizeColumn}
                       onContextMenu={handleHeaderContextMenu}
                       insertIndicator={
                         dragTarget?.field === col.field ? dragTarget.side : null
@@ -1047,12 +1148,18 @@ export function PlainTable({
             <tbody>
               {rows.length === 0 ? (
                 <tr aria-rowindex={2}>
-                  <td
-                    colSpan={visibleColumns.length + leadingCells}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t('TABLE.NO_DATA') || 'No data to display'}
-                  </td>
+                  {emptyState !== undefined ? (
+                    <td className="wcdv-td-empty" colSpan={visibleColumns.length + leadingCells}>
+                      {typeof emptyState === 'function' ? emptyState({ filtered }) : emptyState}
+                    </td>
+                  ) : (
+                    <td
+                      colSpan={visibleColumns.length + leadingCells}
+                      className="px-4 py-8 text-center text-sm text-muted-foreground"
+                    >
+                      {t('TABLE.NO_DATA') || 'No data to display'}
+                    </td>
+                  )}
                 </tr>
               ) : (
                 rows.map((row, rowIdx) => {
@@ -1073,8 +1180,9 @@ export function PlainTable({
                         ${isActive ? 'bg-primary-50 dark:bg-primary-900/30 ring-1 ring-inset ring-primary-200 dark:ring-primary-700' : ''}
                         ${isSelected && !isActive ? 'bg-primary-50/50 dark:bg-primary-900/20' : ''}
                         ${!isActive && !isSelected ? 'hover:bg-muted' : ''}
-                        ${features.rowMode === 'clipped' ? '' : ''}
+                        ${getRowClassName?.(row) ?? ''}
                       `}
+                      style={getRowStyle?.(row)}
                       role="row"
                       aria-rowindex={ariaRowIndexes[rowIdx]}
                       aria-selected={isSelected}
@@ -1120,13 +1228,14 @@ export function PlainTable({
                       {visibleColumns.map((col, colIdx) => {
                         const bodyPinStyle = pinStyles.get(col.field);
                         const isLastPin = pinnedCount > 0 && colIdx === pinnedCount - 1;
-                        const customCellMatches = Boolean(
-                          formatCell
-                            && cellMatchesGlobalSearch(row.data, col, globalSearchQuery, { locale, dateFormats }),
-                        );
+                        const cell = renderCell(row, col);
+                        const customCellMatches =
+                          cell.custom
+                          && cellMatchesGlobalSearch(row.data, col, globalSearchQuery, { locale, dateFormats });
                         return (
                         <td
                           key={col.field}
+                          data-field={col.field}
                           className={`wcdv-td border-r border-border px-2 py-1 text-sm ${getCellAlign(col)} ${
                             features.rowMode === 'clipped'
                               ? 'truncate max-w-0'
@@ -1140,7 +1249,7 @@ export function PlainTable({
                           }}
                           role="gridcell"
                         >
-                          {renderCell(row, col)}
+                          {cell.content}
                         </td>
                         );
                       })}
@@ -1225,6 +1334,8 @@ export function PlainTable({
           )}
         </div>
       )}
+
+      {hasTooltips && <CellTooltipLayer ref={tooltipRef} />}
 
       {/* ── Context Menu ── */}
       <HeaderContextMenu

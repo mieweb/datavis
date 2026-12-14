@@ -39,6 +39,12 @@ export interface DataGridHandle {
   getColumnState(): ColumnStateEntry[];
   applyColumnState(state: ColumnStateEntry[], options?: ApplyColumnStateOptions): void;
   setColumnsVisible(fields: string[], visible: boolean): void;
+  /**
+   * Fit columns to their rendered content (header included), within each
+   * column's min/max width; all visible columns when `fields` is omitted.
+   * Plain mode; only rendered rows are measured.
+   */
+  autoSizeColumns(fields?: string[]): void;
   /** Scroll the row at `index` (position in the current rows) into view, loading more rows if needed. */
   scrollToRow(index: number, align?: ScrollAlign): void;
   /** Reload the data from the source. */

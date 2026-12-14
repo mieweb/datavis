@@ -24,7 +24,7 @@ import { useLocale } from '../../i18n';
 import { ClipboardIcon, DisclosureGlyphIcon, IconButton, TableActionButton } from '../ui';
 import { SortIndicator } from './SortIndicator';
 import { useGridNavigation } from './useGridNavigation';
-import { formatCellValue, formatAggregateNumber, getAggregateValueForField } from './format-cell';
+import { customCellContent, formatCellValue, formatAggregateNumber, getAggregateValueForField } from './format-cell';
 
 /**
  * Parse aggregate keys like "sum(salary)" into a map of field → [{fn, value}].
@@ -62,6 +62,8 @@ interface ColumnLayout {
   aggFns: string[];
   /** Total number of physical sub-columns (max(1, aggFns.length)) */
   span: number;
+  /** The column this layout entry was built from */
+  column: TableColumn;
 }
 
 /**
@@ -131,6 +133,8 @@ export function GroupDetailTable({
   totalRows,
   limit,
   formatCell,
+  getRowClassName,
+  getRowStyle,
   showTotalRow = false,
   initialExpanded = true,
   totalAggregates,
@@ -205,6 +209,7 @@ export function GroupDetailTable({
             typeInfo: col.typeInfo,
             aggFns: fns,
             span: Math.max(1, fns.length),
+            column: col,
           };
         }),
     [dataColumns, aggLayout],
@@ -403,6 +408,8 @@ export function GroupDetailTable({
                   columnLayout={columnLayout}
                   features={features}
                   formatCell={formatCell}
+                  getRowClassName={getRowClassName}
+                  getRowStyle={getRowStyle}
                   formatGroupLabel={formatGroupLabel}
                   formatAggValue={formatAggValue}
                   onToggle={toggleGroup}
@@ -489,6 +496,8 @@ interface GroupSectionProps {
   columnLayout: ColumnLayout[];
   features: BaseTableProps['features'];
   formatCell?: BaseTableProps['formatCell'];
+  getRowClassName?: BaseTableProps['getRowClassName'];
+  getRowStyle?: BaseTableProps['getRowStyle'];
   formatGroupLabel: (key: string, meta: GroupMeta) => ReactNode;
   formatAggValue: (fn: string, value: unknown) => ReactNode;
   onToggle: (key: string) => void;
@@ -506,6 +515,8 @@ function GroupSection({
   columnLayout,
   features,
   formatCell,
+  getRowClassName,
+  getRowStyle,
   formatGroupLabel,
   formatAggValue,
   onToggle,
@@ -637,7 +648,8 @@ function GroupSection({
             <tr
               key={row.rowId ?? row.rowNum}
               data-row-num={row.rowNum}
-              className={`wcdv-tr border-b border-border transition-colors hover:bg-primary-50/30 dark:hover:bg-primary-900/20 ${zebraClass}`}
+              className={`wcdv-tr border-b border-border transition-colors hover:bg-primary-50/30 dark:hover:bg-primary-900/20 ${zebraClass} ${getRowClassName?.(row) ?? ''}`}
+              style={getRowStyle?.(row)}
               role="row"
               aria-level={meta.level + 2}
               onClick={(e) => {
@@ -663,9 +675,8 @@ function GroupSection({
                   }}
                   role="gridcell"
                 >
-                  {formatCell
-                    ? formatCell(row.data[col.field], row.data, col as TableColumn)
-                    : formatCellValue(row.data[col.field], col.typeInfo, locale)}
+                  {customCellContent(col.column, row.data[col.field], row.data, formatCell)
+                    ?? formatCellValue(row.data[col.field], col.typeInfo, locale)}
                 </td>
               ))}
             </tr>

@@ -9,7 +9,9 @@
  * locale is used, which gives US users the familiar MM/DD/YY format.
  */
 
+import type { ReactNode } from 'react';
 import { isDateOnlyString, parseDateValue } from '../../adapters/parse-date';
+import type { CellFormatter, RowData, TableColumn } from './types';
 
 /** Matches ISO-ish date strings like "2019-03-15" or "2019-03-15T10:30". */
 const DATE_RE = /^\d{4}-\d{2}-\d{2}/;
@@ -193,4 +195,20 @@ export function getAggregateValueForField(
   }
 
   return undefined;
+}
+
+/**
+ * A cell's custom content: the column's `renderCell`, else the grid's
+ * `formatCell`. `undefined` means neither handles the cell, so the caller
+ * renders the default formatted value.
+ */
+export function customCellContent(
+  column: TableColumn,
+  value: unknown,
+  row: RowData,
+  formatCell?: CellFormatter,
+): ReactNode | undefined {
+  const fromColumn = column.renderCell?.(value, row, column);
+  if (fromColumn !== undefined) return fromColumn;
+  return formatCell?.(value, row, column);
 }

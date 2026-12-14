@@ -325,6 +325,7 @@ grid.current!.scrollToRow(0, 'top');
 | `getColumnState()` / `applyColumnState(state, { applyOrder })` | Column order, `hidden`, `pinned`, `width`. Listed columns take the given state (and lead, in order, unless `applyOrder: false`); others keep theirs; unknown fields are ignored; pinned columns stay first |
 | `setColumnsVisible(fields, visible)` | Show or hide columns, including columns declared `visible: false` |
 | `scrollToRow(index, align)` | Scroll a row of the current order into view (`top` / `center` / `bottom` / `nearest`), revealing more rows if needed |
+| `autoSizeColumns(fields?)` | Fit columns (all visible ones by default) to their rendered header and cells, within each column's `minWidth`/`maxWidth` |
 | `refresh()` | Re-fetch from the source and re-run the view; the selection is kept for rows that keep their id |
 
 - The handle is stable: it can be kept (in a ref or context) and always acts on the current state. Calls made in the same tick build on each other.
@@ -332,6 +333,51 @@ grid.current!.scrollToRow(0, 'top');
 - `defaultSort` is applied once, when the view (or its perspective) has no sort of its own.
 - A column's `compare(a, b)` (given whole rows) sorts that column in plain mode, for orders that aren't alphabetical or numeric.
 - Widths are preferred widths, as with a drag resize; the table still fills its container.
+
+---
+
+## Cell, Header and Row Options
+
+Per-column options on `TableColumn`, and row and empty-state options on `DataVisNitroGrid` / `TableRenderer`, for what AG Grid does with cell renderers, tooltip components, header components, `getRowClass` and no-rows overlays:
+
+```tsx
+const columns: TableColumn[] = [
+  {
+    field: 'name',
+    header: 'Name',
+    renderCell: (value, row) => <CompanyLink id={row.id}>{String(value)}</CompanyLink>,
+    tooltip: (_value, row) => (row.latestNote ? <LatestNoteCard note={row.latestNote} /> : null),
+  },
+  {
+    field: 'lifecycleStage',
+    header: 'Lifecycle stage',
+    renderHeader: (column) => <BrandHeader brand="webchart">{column.header}</BrandHeader>,
+    description: 'Stage from the WebChart CRM',
+  },
+];
+
+<DataVisNitroGrid
+  columns={columns}
+  getRowClassName={(row) => (row.data.daysOpen >= 7 ? 'border-l-4 border-l-red-500' : undefined)}
+  emptyState={({ filtered }) => (filtered ? <NoMatches /> : <NoCompaniesYet />)}
+/>;
+```
+
+| Option | Where | Does |
+|---|---|---|
+| `renderCell(value, row, column)` | column | Renders the column's cells, ahead of the grid's `formatCell` |
+| `formatCell(value, row, column)` | grid | Renders any cell. Returning `undefined` (from it or `renderCell`) keeps the default formatted, search-highlighted cell |
+| `tooltip(value, row, column)` | column | Cell tooltip, after a short hover or at once on keyboard focus. Strings use the `@mieweb/ui` Tooltip bubble; elements render without the bubble so they can draw their own card. `null` / `''` for none |
+| `renderHeader(column)` | column | Header content in place of the `header` text. Sort, filter, resize and the column menu keep working, and `header` still names the column |
+| `description` | column | Header help text: a header tooltip, and the header's accessible description |
+| `getRowClassName(row)` / `getRowStyle(row)` | grid | Class names / inline style for a data row (plain and grouped detail rows) |
+| `emptyState` | grid | Replaces "No data to display". A function receives `{ filtered }` (filters or the global search are narrowing the rows) |
+
+- Tooltips, `renderHeader`, `description` and `emptyState` apply to the plain table.
+- The table shares one tooltip between its cells, so tooltip callbacks run only for the hovered or focused cell.
+- Double-click a column's resize handle to fit it to its content (header included); `autoSizeColumns` does the same from page code. Only rendered rows are measured.
+- `DataVisNitroSource` takes a `name`, used in the engine's log messages; without one the engine warns on every mount.
+- The plain table's scroll container has the `wcdv-table-scroll` class for host styling, such as always-visible scrollbars.
 
 ---
 

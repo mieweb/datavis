@@ -23,7 +23,7 @@ import {
 import { createMockView, DEMO_AGG_FUNCTIONS, demoTrans, type MockView } from '../demo/mock-grid';
 import type { PrefsInstance } from '../adapters/use-prefs';
 import type { ColumnStateEntry, DataGridHandle } from '../components/grid-api';
-import type { MultiSortSpec, RowData } from '../components/table/types';
+import type { EmptyStateContext, MultiSortSpec, RowData, TableRow } from '../components/table/types';
 import { registerPerspectiveStore } from '../prefs/perspective-store-backend';
 import { createHarnessPerspectiveStore, type HarnessRole } from './harnessPerspectiveStore';
 import { LEGACY_MATRIX_COLUMNS, LEGACY_MATRIX_FILTERS, LEGACY_MATRIX_ROWS } from './legacyMatrixData';
@@ -300,7 +300,8 @@ type HarnessScenario =
   | 'row-customization'
   | 'sticky-viewport'
   | 'sticky-container'
-  | 'checkbox';
+  | 'checkbox'
+  | 'grid-ux';
 
 interface HarnessConfig {
   id: string;
@@ -334,6 +335,7 @@ function getScenarioFromSearch(): HarnessScenario {
     || scenario === 'sticky-viewport'
     || scenario === 'sticky-container'
     || scenario === 'checkbox'
+    || scenario === 'grid-ux'
   ) {
     return scenario;
   }
@@ -418,6 +420,15 @@ function getScenarioConfig(scenario: HarnessScenario): HarnessConfig {
       filters: WIDE_FILTERS,
     };
   }
+  if (scenario === 'grid-ux') {
+    return {
+      id: 'grid-ux',
+      title: 'Grid UX Harness Grid',
+      data: SIMPLE_DATA,
+      columns: GRID_UX_COLUMNS,
+      filters: SIMPLE_FILTERS,
+    };
+  }
   if (scenario === 'large') {
     const largeColumns = LEDGER_COLUMNS.slice(0, 6);
     const largeColumnFields = new Set(largeColumns.map((column) => column.field));
@@ -497,6 +508,65 @@ function parseFormatString(value: string) {
   };
 }
 
+/**
+ * `grid-ux`: per-column cell tooltips (text and a rich element), a custom
+ * header, header help text and a column renderer that leaves some cells to
+ * the default rendering.
+ */
+const GRID_UX_COLUMNS: TableColumn[] = SIMPLE_COLUMNS.map((column) => {
+  switch (column.field) {
+    case 'name':
+      return {
+        ...column,
+        description: 'Full legal name',
+        tooltip: (_value, row) => (row.manager ? `Reports to ${String(row.manager)}` : null),
+      };
+    case 'department':
+      return {
+        ...column,
+        renderHeader: (col) => (
+          <span className="flex items-center gap-1" data-testid="department-header">
+            <span aria-hidden="true">▣</span>
+            <span className="truncate">{col.header}</span>
+          </span>
+        ),
+        renderCell: (value) => (value === 'Engineering' ? <strong>ENG</strong> : undefined),
+        tooltip: (value) => (
+          <div data-testid="rich-cell-tooltip" className="rounded border bg-white p-2 text-slate-800">
+            Team: {String(value)}
+          </div>
+        ),
+      };
+    case 'manager':
+      return { ...column, width: 60 };
+    default:
+      return column;
+  }
+});
+
+function gridUxFormatCell(value: unknown, _row: RowData, column: TableColumn) {
+  return column.field === 'empId' ? `#${String(value)}` : undefined;
+}
+
+// The engine keeps booleans as 'true' / 'false' strings.
+const isInactive = (row: TableRow) => String(row.data.active) === 'false';
+
+function gridUxRowClassName(row: TableRow) {
+  return isInactive(row) ? 'harness-inactive-row' : undefined;
+}
+
+function gridUxRowStyle(row: TableRow): React.CSSProperties | undefined {
+  return isInactive(row) ? { fontStyle: 'italic' } : undefined;
+}
+
+function gridUxEmptyState({ filtered }: EmptyStateContext) {
+  return (
+    <div data-testid="custom-empty-state" className="p-6 text-center">
+      {filtered ? 'No employees match these filters' : 'No employees yet'}
+    </div>
+  );
+}
+
 function renderScenarioCell(scenario: HarnessScenario, value: unknown, column: TableColumn) {
   if (scenario === 'allow-html' && column.allowHtml && typeof value === 'string') {
     const linkMatch = value.match(/<a href="([^"]+)">([^<]+)<\/a>/i);
@@ -562,12 +632,20 @@ function HarnessGrid({
   const view = useMemo(() => createMockView(config.data, config.columns), [config.columns, config.data]);
   const gridRef = useRef<DataGridHandle>(null);
   const defaultSort = useMemo(getDefaultSortFromSearch, []);
+  // `grid-ux`: replaces the Name column after mount, so specs can check that
+  // the table follows new column props (header text and callbacks).
+  const [nameColumnRevised, setNameColumnRevised] = useState(false);
   const columns = useMemo(() => {
+    if (nameColumnRevised) {
+      return config.columns.map((column) => (column.field === 'name'
+        ? { ...column, header: 'Full name', tooltip: () => 'Revised tooltip' }
+        : column));
+    }
     if (new URLSearchParams(window.location.search).get('customCompare') !== 'department') return config.columns;
     return config.columns.map((column) => (column.field === 'department'
       ? { ...column, compare: (a: RowData, b: RowData) => DEPARTMENT_ORDER.indexOf(String(a.department)) - DEPARTMENT_ORDER.indexOf(String(b.department)) }
       : column));
-  }, [config.columns]);
+  }, [config.columns, nameColumnRevised]);
   useEffect(() => {
     if (!registerApi) return undefined;
     window.__wcdvGrid = gridRef.current;
@@ -776,6 +854,11 @@ function HarnessGrid({
 
   return (
     <div className="min-h-screen bg-slate-100 p-6">
+      {scenario === 'grid-ux' && (
+        <button type="button" className="mb-2" onClick={() => setNameColumnRevised(true)}>
+          Revise Name column
+        </button>
+      )}
       <DataGrid
         ref={gridRef}
         view={view}
@@ -817,7 +900,10 @@ function HarnessGrid({
             headerContextMenu: true,
             rowSelection: scenario === 'checkbox' ? 'checkbox' : true,
           }}
-          formatCell={formatCell}
+          formatCell={scenario === 'grid-ux' ? gridUxFormatCell : formatCell}
+          {...(scenario === 'grid-ux'
+            ? { getRowClassName: gridUxRowClassName, getRowStyle: gridUxRowStyle, emptyState: gridUxEmptyState }
+            : {})}
           onSelectionChange={setSelection}
           onRowClick={(row) => setDetailRow(row.data)}
         />

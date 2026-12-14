@@ -51,6 +51,25 @@ export interface TableColumn {
   /** Searchable display text for custom-rendered cells. */
   getSearchText?: (value: unknown, row: RowData, column: TableColumn) => string;
   /**
+   * Renders this column's cells, ahead of the grid-level `formatCell`.
+   * Returning `undefined` falls back to `formatCell`, then the default cell.
+   */
+  renderCell?: CellFormatter;
+  /**
+   * Hover/focus tooltip for this column's cells (plain table). Strings show in
+   * the @mieweb/ui Tooltip bubble; elements render without the bubble so they
+   * can draw their own card. Return `null`, `undefined` or `''` for no tooltip.
+   */
+  tooltip?: (value: unknown, row: RowData, column: TableColumn) => React.ReactNode;
+  /**
+   * Header content in place of the `header` text (plain table), e.g. an icon
+   * and label. Sorting, filtering, resizing and the column menu are kept, and
+   * `header` still names the column for assistive technology.
+   */
+  renderHeader?: (column: TableColumn) => React.ReactNode;
+  /** Help text for the column, shown as a header tooltip and announced with the header (plain table). */
+  description?: string;
+  /**
    * Custom sort order for this column, comparing whole rows (negative when
    * `a` sorts first in ascending order). Applies to client-side plain data;
    * the sort direction is applied on top.
@@ -221,12 +240,26 @@ export interface TableFeatures {
 // Cell formatter
 // ───────────────────────────────────────────────────────────
 
-/** Cell formatter function — returns React node */
+/**
+ * Cell formatter function — returns React node. Returning `undefined` keeps
+ * the default rendering for that cell.
+ */
 export type CellFormatter = (
   value: unknown,
   row: RowData,
   column: TableColumn,
 ) => React.ReactNode;
+
+/** What the table knows when it has no rows to show. */
+export interface EmptyStateContext {
+  /** Filters or the global search are narrowing the rows. */
+  filtered: boolean;
+}
+
+/** Content shown in place of the rows when there are none (plain table). */
+export type EmptyStateContent =
+  | React.ReactNode
+  | ((context: EmptyStateContext) => React.ReactNode);
 
 // ───────────────────────────────────────────────────────────
 // Table renderer props (base)
@@ -246,8 +279,16 @@ export interface BaseTableProps {
   totalRows?: number;
   /** Limit configuration */
   limit?: { limit: number; autoShowMore?: boolean };
-  /** Custom cell formatter (overrides default) */
+  /** Custom cell formatter (overrides default; `undefined` keeps the default) */
   formatCell?: CellFormatter;
+  /** Extra class names for a data row (e.g. a status border). */
+  getRowClassName?: (row: TableRow) => string | undefined;
+  /** Inline style for a data row. */
+  getRowStyle?: (row: TableRow) => React.CSSProperties | undefined;
+  /** Replaces the "No data to display" message (plain table). */
+  emptyState?: EmptyStateContent;
+  /** Whether filters or the global search are narrowing the rows (set by DataGrid). */
+  filtered?: boolean;
   /** Per-column date display formats. */
   dateFormats?: Record<string, DateFormatPreset>;
   /** Update a column's date display format. */

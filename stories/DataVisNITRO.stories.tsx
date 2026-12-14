@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Download, Pencil, Trash2 } from 'lucide-react';
+import { Building2, Download, Pencil, Trash2 } from 'lucide-react';
 import {
   DataVisNitroContext,
   DataVisNitroGrid,
@@ -11,11 +11,14 @@ import {
   type DataGridHandle,
   type DataVisNitroColumn,
   type DataVisNitroGridProps,
+  type EmptyStateContext,
   type GridAssistantColumn,
   type PerspectiveRecord,
   type PerspectiveStore,
   type PrefsInstance,
   type RowData,
+  type TableColumn,
+  type TableRow,
 } from '@mieweb/datavis';
 import { Prefs } from 'datavis-ace';
 
@@ -106,8 +109,9 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 ### Limitations
 
 - **Keyboard:** each table (plain, grouped and pivot) follows the WAI-ARIA grid pattern and is a single Tab stop. Arrow keys (or \`j\`/\`k\`) move between cells; Home/End and Ctrl+Home/End jump to row or grid ends; PageUp/PageDown move a page of rows. On a header, Enter sorts (Shift+Enter adds to the sort), Alt+ArrowDown opens the column filter and Shift+F10 the column menu. On a row, Enter drills down, activates the row or enters the cell's control, and Space toggles the row checkbox or group. F2 moves into a cell's controls; Escape returns to the cell. Controls you render with \`formatCell\` stay in the Tab order, so keep each row's actions in one cell.
-- **Theming:** the grid follows the active brand and dark mode through the DataVis colour scheme; per-cell styling goes through \`formatCell\`.
-- **\`formatCell\` must return the value itself for columns it does not handle** — returning \`undefined\` blanks the cell.
+- **Theming:** the grid follows the active brand and dark mode through the DataVis colour scheme; per-cell styling goes through a column's \`renderCell\` or \`formatCell\`, per-row styling through \`getRowClassName\` / \`getRowStyle\`.
+- **\`formatCell\` and \`renderCell\` return \`undefined\` for cells they don't handle** — those cells keep the default formatting and search highlighting.
+- **Cell tooltips, custom headers, column descriptions and \`emptyState\`** apply to the plain table, not grouped or pivoted output.
 - Saved perspectives persist in \`localStorage\` only on trusted workstations; public kiosks keep them in memory until refresh.
 - Renders inline (no portal); the host controls height and scrolling.`,
       },
@@ -870,4 +874,204 @@ export const ControlledFromPageCode: Story = {
     },
   },
   render: () => <ControlledGridDemo />,
+};
+
+const StatusCard = ({ row }: { row: RowData }) => (
+  <div className="w-64 rounded-lg border border-gray-200 bg-white p-3 text-left text-sm text-gray-700 shadow-lg dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200">
+    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-neutral-400">
+      {String(row.status)}
+    </p>
+    <p className="mt-1 font-medium text-gray-900 dark:text-white">
+      {String(row.name)}
+    </p>
+    <p className="mt-1">
+      Reports to {String(row.manager)}. Contact {String(row.email)} before
+      assigning new work.
+    </p>
+  </div>
+);
+
+const TOOLTIP_COLUMNS: TableColumn[] = [
+  { field: 'id', header: 'ID', width: 70 },
+  {
+    field: 'name',
+    header: 'Name',
+    tooltip: (_value, row) => String(row.email),
+  },
+  {
+    field: 'department',
+    header: 'Department',
+    renderHeader: (column) => (
+      <span className="flex min-w-0 items-center gap-1.5">
+        <Building2 className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />
+        <span className="truncate">{column.header}</span>
+      </span>
+    ),
+  },
+  {
+    field: 'status',
+    header: 'Status',
+    description: 'Employment status from HR. Hover an Inactive or On Leave status for details.',
+    tooltip: (value, row) => (value === 'Active' ? null : <StatusCard row={row} />),
+  },
+  {
+    field: 'start_date',
+    header: 'Start date',
+    description: 'First day on payroll',
+  },
+  { field: 'manager', header: 'Manager', width: 80 },
+];
+
+const TooltipsAndHeadersDemo = () => {
+  const grid = useRef<DataGridHandle>(null);
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={controlButtonClass}
+          onClick={() => grid.current?.autoSizeColumns()}
+        >
+          Fit all columns
+        </button>
+        <span className="text-sm text-gray-600 dark:text-neutral-300">
+          or double-click a column&apos;s right edge
+        </span>
+      </div>
+      <DataVisNitroSource type="http" url="/sample-data.json" name="Employees">
+        <DataVisNitroGrid
+          ref={grid}
+          title="Employees"
+          columns={TOOLTIP_COLUMNS}
+          height="440px"
+          // Only the ID column is formatted here; `undefined` keeps the
+          // default rendering for every other column.
+          formatCell={(value, _row, column) =>
+            column.field === 'id' ? `E-${String(value).padStart(3, '0')}` : undefined
+          }
+        />
+      </DataVisNitroSource>
+    </div>
+  );
+};
+
+export const CellTooltipsAndHeaders: Story = {
+  name: 'Cell Tooltips and Headers',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Per-column options for the plain table. **Name** has a text `tooltip` (the employee's email). **Status** returns a card element from `tooltip` for Inactive and On Leave rows; elements render without the tooltip bubble so they draw their own card. Tooltips open after a short hover, or at once when a cell gets keyboard focus, and describe the focused cell to screen readers. **Department** uses `renderHeader` for an icon; sorting, filtering, resizing and the column menu still work. **Status** and **Start date** have a `description`, shown as a header tooltip and announced with the header. **Fit all columns** calls `autoSizeColumns()` on the grid `ref`; double-clicking a column's resize handle fits that column. `formatCell` formats only the ID column and returns `undefined` for the rest, which keeps their default rendering. `name` on the source labels the engine's log messages.",
+      },
+    },
+  },
+  render: () => <TooltipsAndHeadersDemo />,
+};
+
+const ROSTER_TYPE_INFO = [
+  { field: 'name', type: 'string' },
+  { field: 'department', type: 'string' },
+  { field: 'status', type: 'string' },
+];
+
+const ROSTER = [
+  { name: 'Alice Johnson', department: 'Engineering', status: 'Active' },
+  { name: 'Bob Smith', department: 'Marketing', status: 'On Leave' },
+  { name: 'Carol White', department: 'Engineering', status: 'Inactive' },
+  { name: 'David Brown', department: 'Sales', status: 'Active' },
+  { name: 'Eva Martinez', department: 'Engineering', status: 'On Leave' },
+  { name: 'Frank Lee', department: 'Finance', status: 'Active' },
+];
+
+const rosterRowClassName = (row: TableRow) =>
+  row.data.status === 'On Leave' ? 'border-l-4 border-l-amber-500' : undefined;
+
+const rosterRowStyle = (row: TableRow) =>
+  row.data.status === 'Inactive' ? { opacity: 0.6 } : undefined;
+
+const rosterEmptyState = ({ filtered }: EmptyStateContext) => (
+  <div className="px-4 py-10 text-center text-sm text-gray-600 dark:text-neutral-300">
+    <p className="font-medium text-gray-900 dark:text-white">
+      {filtered ? 'No employees match your search' : 'No employees yet'}
+    </p>
+    <p className="mt-1">
+      {filtered
+        ? 'Try a different name or clear the search.'
+        : 'Add an employee to start the roster.'}
+    </p>
+  </div>
+);
+
+const ROSTER_COLUMNS: TableColumn[] = [
+  { field: 'name', header: 'Name' },
+  { field: 'department', header: 'Department' },
+  { field: 'status', header: 'Status' },
+];
+
+let rosterSourceCount = 0;
+
+const RowStylesDemo = () => {
+  const grid = useRef<DataGridHandle>(null);
+  const [varName] = useState(() => `__datavis_story_roster_${++rosterSourceCount}`);
+  const [cleared, setCleared] = useState(false);
+  const [published, setPublished] = useState(false);
+  const publishedRef = useRef(false);
+
+  // The local source reads the global on each fetch, so publish, then
+  // refresh — only on later changes, not while the first fetch runs.
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>)[varName] = {
+      typeInfo: ROSTER_TYPE_INFO,
+      data: cleared ? [] : ROSTER,
+    };
+    if (publishedRef.current) grid.current?.refresh();
+    publishedRef.current = true;
+    setPublished(true);
+  }, [cleared, varName]);
+  useEffect(
+    () => () => {
+      delete (window as unknown as Record<string, unknown>)[varName];
+    },
+    [varName]
+  );
+
+  if (!published) return null;
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={controlButtonClass}
+          aria-pressed={cleared}
+          onClick={() => setCleared(!cleared)}
+        >
+          {cleared ? 'Restore rows' : 'Remove all rows'}
+        </button>
+      </div>
+      <DataVisNitroSource type="local" varName={varName} name="Roster">
+        <DataVisNitroGrid
+          ref={grid}
+          title="Roster"
+          columns={ROSTER_COLUMNS}
+          height="360px"
+          getRowClassName={rosterRowClassName}
+          getRowStyle={rosterRowStyle}
+          emptyState={rosterEmptyState}
+        />
+      </DataVisNitroSource>
+    </div>
+  );
+};
+
+export const RowStylesAndEmptyState: Story = {
+  name: 'Row Styles and Empty State',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          '`getRowClassName` marks On Leave rows with an amber left border and `getRowStyle` dims Inactive rows. `emptyState` replaces the "No data to display" message. As a function it receives `{ filtered }`, so it can tell an empty data set (**Remove all rows**) from a search or filter that matches nothing (open **Grid actions → Controls** and type "zzz" in the search box).',
+      },
+    },
+  },
+  render: () => <RowStylesDemo />,
 };

@@ -139,6 +139,8 @@ export type {
   PivotHeader,
   TableFeatures,
   CellFormatter,
+  EmptyStateContent,
+  EmptyStateContext,
   BaseTableProps,
 } from './table/types';
 

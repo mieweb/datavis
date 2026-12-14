@@ -17,6 +17,8 @@ import type {
   CellFormatter,
   SelectionState,
   GroupMeta,
+  BaseTableProps,
+  EmptyStateContent,
 } from './types';
 import { PlainTable } from './PlainTable';
 import { GroupDetailTable } from './GroupDetailTable';
@@ -56,8 +58,16 @@ export interface TableRendererProps {
   loadedRows?: number;
   /** Whether data is currently loading */
   loading?: boolean;
-  /** Custom cell formatter */
+  /** Custom cell formatter (`undefined` keeps the default for that cell) */
   formatCell?: CellFormatter;
+  /** Extra class names for a data row (plain and grouped detail rows). */
+  getRowClassName?: BaseTableProps['getRowClassName'];
+  /** Inline style for a data row (plain and grouped detail rows). */
+  getRowStyle?: BaseTableProps['getRowStyle'];
+  /** Replaces the plain table's "No data to display" message. */
+  emptyState?: EmptyStateContent;
+  /** Whether filters or the global search are narrowing the rows (set by DataGrid). */
+  filtered?: boolean;
   /** Per-column date display formats. */
   dateFormats?: Record<string, DateFormatPreset>;
   /** Update a column's date display format. */
@@ -130,6 +140,10 @@ export function TableRenderer({
   loadedRows,
   loading = false,
   formatCell,
+  getRowClassName,
+  getRowStyle,
+  emptyState,
+  filtered,
   dateFormats,
   onDateFormatChange,
   globalSearchQuery,
@@ -360,6 +374,10 @@ export function TableRenderer({
           totalRows={totalRows}
           limit={limit}
           formatCell={formatCell}
+          getRowClassName={getRowClassName}
+          getRowStyle={getRowStyle}
+          emptyState={emptyState}
+          filtered={filtered}
           dateFormats={dateFormats}
           onDateFormatChange={onDateFormatChange}
           globalSearchQuery={globalSearchQuery}
@@ -411,6 +429,8 @@ export function TableRenderer({
             totalRows={totalRows}
             limit={limit}
             formatCell={formatCell}
+            getRowClassName={getRowClassName}
+            getRowStyle={getRowStyle}
             showTotalRow={showTotalRow}
             initialExpanded={groupsExpanded}
             aggFnLabels={aggFnLabels}

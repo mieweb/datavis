@@ -43,6 +43,11 @@ export interface DataVisNitroAggregate {
 
 interface DataVisNitroSourceConfigurationProps {
   children?: React.ReactNode;
+  /**
+   * Names the engine's source and view in DataVis log messages (the view is
+   * `"<name> view"`). Without one the engine warns on every mount.
+   */
+  name?: string;
   groupBy?: Array<string | DataVisNitroGroupField>;
   aggregates?: DataVisNitroAggregate[];
 }
@@ -84,6 +89,9 @@ export interface DataVisNitroGridProps
     Pick<
       TableRendererProps,
       | 'formatCell'
+      | 'getRowClassName'
+      | 'getRowStyle'
+      | 'emptyState'
       | 'onColumnReorder'
       | 'onColumnResize'
       | 'onHeaderContextMenu'
@@ -144,7 +152,7 @@ function mergeTableDef(
 }
 
 function DataVisNitroSource(props: DataVisNitroSourceProps) {
-  const { type, children, groupBy, aggregates } = props;
+  const { type, children, groupBy, aggregates, name } = props;
   const url = props.type === 'http' ? props.url : undefined;
   const varName = props.type === 'local' ? props.varName : undefined;
   const viewRef = useRef<TrackedViewInstance | null>(null);
@@ -155,17 +163,21 @@ function DataVisNitroSource(props: DataVisNitroSourceProps) {
     viewRef.current._dvUrl !== url ||
     viewRef.current._dvVarName !== varName
   ) {
+    const sourceOpts = name ? { name } : {};
     const source =
       props.type === 'http'
-        ? new Source({ type, url: props.url })
+        ? new Source({ type, url: props.url }, undefined, undefined, sourceOpts)
         : new Source(
             props.type === 'local' && props.varName
               ? { type, varName: props.varName }
               : { type },
+            undefined,
+            undefined,
+            sourceOpts,
           );
 
     viewRef.current = Object.assign(
-      new ComputedView(source) as unknown as ViewInstance,
+      new ComputedView(source, name ? { name: `${name} view` } : {}) as unknown as ViewInstance,
       { _dvType: type, _dvUrl: url, _dvVarName: varName },
     );
   }
@@ -233,6 +245,9 @@ const DataVisNitroGridInner = forwardRef<
   groupFunctionDefs,
   tableDef,
   formatCell,
+  getRowClassName,
+  getRowStyle,
+  emptyState,
   onColumnReorder,
   onColumnResize,
   onHeaderContextMenu,
@@ -330,6 +345,9 @@ const DataVisNitroGridInner = forwardRef<
           totalRows={viewState.totalRowCount ?? viewState.rowCount}
           loading={viewState.loading || !viewState.ready}
           formatCell={formatCell}
+          getRowClassName={getRowClassName}
+          getRowStyle={getRowStyle}
+          emptyState={emptyState}
           aggFnLabels={aggFnLabels}
           onColumnReorder={onColumnReorder}
           onColumnResize={onColumnResize}

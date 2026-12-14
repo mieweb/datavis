@@ -35,6 +35,24 @@
   box-shadow: 0 2px 4px -1px rgb(0 0 0 / 10%);
 }
 
+/* Rich cell tooltips (a column's `tooltip` returning an element) draw their
+   own card, so drop the @mieweb/ui Tooltip bubble around them. Its colours
+   are inline styles, hence !important. */
+.wcdv-tooltip-bare {
+  background: transparent !important;
+  color: inherit !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  font-size: inherit !important;
+  font-weight: inherit !important;
+  line-height: inherit !important;
+}
+
+.wcdv-tooltip-bare > span[aria-hidden='true'] {
+  display: none;
+}
+
 .wcdv-search-match {
   background: var(--color-warning-200, #fde68a);
   color: inherit;
