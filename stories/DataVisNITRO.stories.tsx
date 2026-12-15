@@ -11,7 +11,9 @@ import {
   type DataGridHandle,
   type DataVisNitroColumn,
   type DataVisNitroGridProps,
+  type ContextMenuItem,
   type EmptyStateContext,
+  type RowContextMenuContext,
   type GridAssistantColumn,
   type PerspectiveRecord,
   type PerspectiveStore,
@@ -108,7 +110,7 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 
 ### Limitations
 
-- **Keyboard:** each table (plain, grouped and pivot) follows the WAI-ARIA grid pattern and is a single Tab stop. Arrow keys (or \`j\`/\`k\`) move between cells; Home/End and Ctrl+Home/End jump to row or grid ends; PageUp/PageDown move a page of rows. On a header, Enter sorts (Shift+Enter adds to the sort), Alt+ArrowDown opens the column filter and Shift+F10 the column menu. On a row, Enter drills down, activates the row or enters the cell's control, and Space toggles the row checkbox or group. F2 moves into a cell's controls; Escape returns to the cell. Controls you render with \`formatCell\` stay in the Tab order, so keep each row's actions in one cell.
+- **Keyboard:** each table (plain, grouped and pivot) follows the WAI-ARIA grid pattern and is a single Tab stop. Arrow keys (or \`j\`/\`k\`) move between cells; Home/End and Ctrl+Home/End jump to row or grid ends; PageUp/PageDown move a page of rows. On a header, Enter sorts (Shift+Enter adds to the sort), Alt+ArrowDown opens the column filter and Shift+F10 the column menu. On a body cell, Shift+F10 opens the row menu when one is enabled, and Ctrl/Cmd+C copies the cell (or the selected rows). On a row, Enter drills down, activates the row or enters the cell's control, and Space toggles the row checkbox or group. F2 moves into a cell's controls; Escape returns to the cell. Controls you render with \`formatCell\` stay in the Tab order, so keep each row's actions in one cell.
 - **Theming:** the grid follows the active brand and dark mode through the DataVis colour scheme; per-cell styling goes through a column's \`renderCell\` or \`formatCell\`, per-row styling through \`getRowClassName\` / \`getRowStyle\`.
 - **\`formatCell\` and \`renderCell\` return \`undefined\` for cells they don't handle** — those cells keep the default formatting and search highlighting.
 - **Cell tooltips, custom headers, column descriptions and \`emptyState\`** apply to the plain table, not grouped or pivoted output.
@@ -1074,4 +1076,56 @@ export const RowStylesAndEmptyState: Story = {
     },
   },
   render: () => <RowStylesDemo />,
+};
+
+const RowMenuDemo = () => {
+  const [message, setMessage] = useState('');
+  const rowMenuItems = ({ row, defaultItems }: RowContextMenuContext): ContextMenuItem[] => [
+    {
+      label: 'Open profile',
+      onClick: () => setMessage(`Opened ${String(row.data.name)}`),
+    },
+    {
+      label: 'Copy email address',
+      onClick: () => {
+        void navigator.clipboard?.writeText(String(row.data.email));
+        setMessage(`Copied ${String(row.data.email)}`);
+      },
+    },
+    { label: '', separator: true },
+    ...defaultItems,
+  ];
+
+  return (
+    <div>
+      <p
+        className="mb-2 min-h-5 text-sm text-gray-600 dark:text-neutral-300"
+        role="status"
+      >
+        {message}
+      </p>
+      <DataVisNitroSource type="http" url="/sample-data.json" name="Employees">
+        <DataVisNitroGrid
+          title="Employees"
+          columns={EMPLOYEE_COLUMNS}
+          height="440px"
+          features={{ rowSelection: 'checkbox' }}
+          getRowContextMenuItems={rowMenuItems}
+        />
+      </DataVisNitroSource>
+    </div>
+  );
+};
+
+export const RowContextMenuAndCopy: Story = {
+  name: 'Row Context Menu and Copy',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Right-click a row, or press Shift+F10 on a focused cell, for the row menu. `getRowContextMenuItems` gets the row, the clicked column, the rows a copy would cover, and the built-in **Copy** / **Copy with headers** items to place among its own. Ctrl/Cmd+C on a focused cell copies it. When the cell\'s row is checked (or part of a multi-row selection), Copy copies every selected row as tab-separated text, ready to paste into a spreadsheet. Copies are announced to screen readers. Links and form fields keep the browser\'s menu.',
+      },
+    },
+  },
+  render: () => <RowMenuDemo />,
 };

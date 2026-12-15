@@ -23,7 +23,14 @@ import {
 import { createMockView, DEMO_AGG_FUNCTIONS, demoTrans, type MockView } from '../demo/mock-grid';
 import type { PrefsInstance } from '../adapters/use-prefs';
 import type { ColumnStateEntry, DataGridHandle } from '../components/grid-api';
-import type { EmptyStateContext, MultiSortSpec, RowData, TableRow } from '../components/table/types';
+import type {
+  ContextMenuItem,
+  EmptyStateContext,
+  MultiSortSpec,
+  RowContextMenuContext,
+  RowData,
+  TableRow,
+} from '../components/table/types';
 import { registerPerspectiveStore } from '../prefs/perspective-store-backend';
 import { createHarnessPerspectiveStore, type HarnessRole } from './harnessPerspectiveStore';
 import { LEGACY_MATRIX_COLUMNS, LEGACY_MATRIX_FILTERS, LEGACY_MATRIX_ROWS } from './legacyMatrixData';
@@ -567,6 +574,23 @@ function gridUxEmptyState({ filtered }: EmptyStateContext) {
   );
 }
 
+/** `grid-ux` row menu: an item of its own before the copy items; Frank's row keeps the browser menu. */
+function gridUxRowMenu({ row, column, defaultItems }: RowContextMenuContext): ContextMenuItem[] | null {
+  if (row.data.name === 'Frank Garcia') return null;
+  const name = String(row.data.name);
+  return [
+    {
+      label: `Open ${name}`,
+      onClick: () => {
+        const win = window as unknown as { __wcdvMenuLog?: string[] };
+        win.__wcdvMenuLog = [...(win.__wcdvMenuLog ?? []), `open:${name}:${column?.field ?? ''}`];
+      },
+    },
+    { label: '', separator: true },
+    ...defaultItems,
+  ];
+}
+
 function renderScenarioCell(scenario: HarnessScenario, value: unknown, column: TableColumn) {
   if (scenario === 'allow-html' && column.allowHtml && typeof value === 'string') {
     const linkMatch = value.match(/<a href="([^"]+)">([^<]+)<\/a>/i);
@@ -902,7 +926,12 @@ function HarnessGrid({
           }}
           formatCell={scenario === 'grid-ux' ? gridUxFormatCell : formatCell}
           {...(scenario === 'grid-ux'
-            ? { getRowClassName: gridUxRowClassName, getRowStyle: gridUxRowStyle, emptyState: gridUxEmptyState }
+            ? {
+                getRowClassName: gridUxRowClassName,
+                getRowStyle: gridUxRowStyle,
+                emptyState: gridUxEmptyState,
+                getRowContextMenuItems: gridUxRowMenu,
+              }
             : {})}
           onSelectionChange={setSelection}
           onRowClick={(row) => setDetailRow(row.data)}

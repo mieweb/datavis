@@ -441,5 +441,11 @@
   "CHAT.DATE_BUCKET.THIS_MONTH": "Earlier this month",
   "CHAT.DATE_BUCKET.THIS_YEAR": "Earlier this year",
   "CHAT.DATE_BUCKET.OLDER": "Older",
-  "CHAT.ALL_CONVERSATIONS": "All conversations"
+  "CHAT.ALL_CONVERSATIONS": "All conversations",
+  "TABLE.COPIED_CELL": "Copied cell",
+  "TABLE.COPIED_ROWS": "Copied {{param0}} rows",
+  "TABLE.COPY": "Copy",
+  "TABLE.COPY_FAILED": "Could not copy to the clipboard",
+  "TABLE.COPY_WITH_HEADERS": "Copy with headers",
+  "TABLE.ROW_OPTIONS": "Row options"
 }

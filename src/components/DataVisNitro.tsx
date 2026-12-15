@@ -92,6 +92,7 @@ export interface DataVisNitroGridProps
       | 'getRowClassName'
       | 'getRowStyle'
       | 'emptyState'
+      | 'getRowContextMenuItems'
       | 'onColumnReorder'
       | 'onColumnResize'
       | 'onHeaderContextMenu'
@@ -248,6 +249,7 @@ const DataVisNitroGridInner = forwardRef<
   getRowClassName,
   getRowStyle,
   emptyState,
+  getRowContextMenuItems,
   onColumnReorder,
   onColumnResize,
   onHeaderContextMenu,
@@ -348,6 +350,7 @@ const DataVisNitroGridInner = forwardRef<
           getRowClassName={getRowClassName}
           getRowStyle={getRowStyle}
           emptyState={emptyState}
+          getRowContextMenuItems={getRowContextMenuItems}
           aggFnLabels={aggFnLabels}
           onColumnReorder={onColumnReorder}
           onColumnResize={onColumnResize}

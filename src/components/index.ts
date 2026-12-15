@@ -141,6 +141,7 @@ export type {
   CellFormatter,
   EmptyStateContent,
   EmptyStateContext,
+  RowContextMenuContext,
   BaseTableProps,
 } from './table/types';
 

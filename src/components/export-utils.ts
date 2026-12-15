@@ -48,6 +48,46 @@ export function rowsToCsv(
 }
 
 // ───────────────────────────────────────────────────────────
+// Tab-separated text (clipboard copy)
+// ───────────────────────────────────────────────────────────
+
+/** Quote a cell for tab-separated text when it holds a tab, newline or quote (as spreadsheets do). */
+function escapeTsvCell(value: string): string {
+  return /[\t\n\r"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+}
+
+interface CopyTextOptions {
+  locale?: string;
+  dateFormats?: Record<string, DateFormatPreset>;
+}
+
+/** A cell's copied text: the column's `getSearchText`, else its formatted value. */
+export function cellCopyText(
+  row: TableRow,
+  column: TableColumn,
+  { locale, dateFormats }: CopyTextOptions = {},
+): string {
+  const value = row.data[column.field];
+  return (
+    column.getSearchText?.(value, row.data, column)
+    ?? formatCellValue(value, column.typeInfo, locale, dateFormats?.[column.field])
+  );
+}
+
+/** Rows as tab-separated lines (one per row), optionally under a header line. */
+export function rowsToTsv(
+  rows: TableRow[],
+  columns: TableColumn[],
+  { headers = false, ...options }: CopyTextOptions & { headers?: boolean } = {},
+): string {
+  const lines = rows.map((row) =>
+    columns.map((column) => escapeTsvCell(cellCopyText(row, column, options))).join('\t'),
+  );
+  if (headers) lines.unshift(columns.map((column) => escapeTsvCell(column.header ?? column.field)).join('\t'));
+  return lines.join('\n');
+}
+
+// ───────────────────────────────────────────────────────────
 // Download
 // ───────────────────────────────────────────────────────────
 
@@ -84,8 +124,28 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    return false;
+    // The async clipboard needs a secure context; fall back to a copy command.
+    return copyWithCommand(text);
   }
+}
+
+function copyWithCommand(text: string): boolean {
+  const active = document.activeElement as HTMLElement | null;
+  const textarea = document.createElement('textarea');
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;';
+  document.body.appendChild(textarea);
+  textarea.select();
+  let copied: boolean;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
+  }
+  textarea.remove();
+  active?.focus({ preventScroll: true });
+  return copied;
 }
 
 // ───────────────────────────────────────────────────────────

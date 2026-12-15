@@ -44,7 +44,7 @@ import { isAggregateEntryCommitted } from './controls/aggregate-utils';
 import { type ColumnFilterConfig, type FieldFilterSpec, type FilterSpec } from './filters/types';
 import { FilterContext, columnToFilterConfig, type FilterContextValue } from './filters/FilterContext';
 import { getStableRowId } from './table/row-identity';
-import type { TableColumn, MultiSortSpec, RowData, SortDirection, SelectionState } from './table/types';
+import type { TableColumn, TableRow, MultiSortSpec, RowData, SortDirection, SelectionState } from './table/types';
 import { sameRowSet } from './table/useRowSelection';
 import { updateScrollMargins } from './table/useGridNavigation';
 import { clampColumnWidth, measureColumnWidth } from './table/column-autosize';
@@ -1213,6 +1213,18 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     return map;
   }, [visuallyFilteredViewData]);
 
+  /** Selected rows in display order (filtered and searched rows, all of them, not just those rendered). */
+  const resolveSelectedRows = useCallback(
+    (ids: ReadonlySet<number>): TableRow[] => {
+      const result: TableRow[] = [];
+      rowsById.forEach((data, rowNum) => {
+        if (ids.has(rowNum)) result.push({ rowNum, data });
+      });
+      return result;
+    },
+    [rowsById],
+  );
+
   // Remember selected rows' data so it stays available while those rows are
   // filtered out, grouped away or not loaded.
   const knownSelectedRowsRef = useRef(new Map<number, RowData>());
@@ -1270,6 +1282,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         onDateFormatChange: handleDateFormatChange,
         globalSearchQuery,
         filtered: childProps.filtered ?? hasActiveFilter,
+        resolveSelectedRows: childProps.resolveSelectedRows ?? resolveSelectedRows,
         ...(limitedViewData?.isPlain && globalSearchQuery
           ? { totalRows: globalSearchResultCount }
           : {}),
@@ -1345,6 +1358,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       globalSearchQuery,
       globalSearchResultCount,
       hasActiveFilter,
+      resolveSelectedRows,
     ],
   );
 

@@ -47,6 +47,7 @@ import { customCellContent, formatCellValue, formatAggregateNumber, DATE_FORMAT_
 import { CellTooltipLayer, type CellTooltipController } from './CellTooltipLayer';
 import { clampColumnWidth, measureColumnWidth } from './column-autosize';
 import { COLUMN_DRAG_MIME } from '../controls/column-drag';
+import { cellCopyText, copyToClipboard, rowsToTsv } from '../export-utils';
 import { cellMatchesGlobalSearch, splitHighlightedText } from '../global-search/search-utils';
 
 // ───────────────────────────────────────────────────────────
@@ -406,6 +407,8 @@ export function PlainTable({
   getRowStyle,
   emptyState,
   filtered = false,
+  getRowContextMenuItems,
+  resolveSelectedRows,
   dateFormats: controlledDateFormats,
   onDateFormatChange,
   globalSearchQuery = '',
@@ -716,6 +719,80 @@ export function PlainTable({
     setDragTarget(null);
   }, []);
 
+  // ── Copy (Ctrl/Cmd+C and the row menu) ─────────
+  const clipboardEnabled = features.clipboard !== false;
+  const rowMenuEnabled = features.rowContextMenu ?? Boolean(getRowContextMenuItems);
+  /** Announced after a copy; the counter re-announces a repeated message. */
+  const [copyStatus, setCopyStatus] = useState({ message: '', count: 0 });
+
+  /** Rows a copy from `row` covers: the selection when `row` is in a multi-row (or checkbox) selection, else `row`. */
+  const copyRowsFor = useCallback(
+    (row: TableRow): TableRow[] => {
+      const ids = selection.selectedRows;
+      const coversSelection = ids.has(row.rowNum) && (checkboxSelection ? ids.size > 0 : ids.size > 1);
+      if (!coversSelection) return [row];
+      return resolveSelectedRows?.(ids) ?? rows.filter((r) => ids.has(r.rowNum));
+    },
+    [selection.selectedRows, checkboxSelection, resolveSelectedRows, rows],
+  );
+
+  /** Copy one cell (a single row with a column) or whole rows as tab-separated text. */
+  const copyRows = useCallback(
+    async (targetRows: TableRow[], column: TableColumn | undefined, headers: boolean) => {
+      const options = { locale, dateFormats };
+      const single = targetRows.length === 1 && column;
+      const text = single && !headers
+        ? cellCopyText(targetRows[0], column, options)
+        : rowsToTsv(targetRows, single ? [column] : visibleColumns, { headers, ...options });
+      const copied = await copyToClipboard(text);
+      const message = !copied
+        ? t('TABLE.COPY_FAILED') || 'Could not copy to the clipboard'
+        : single
+          ? t('TABLE.COPIED_CELL') || 'Copied cell'
+          : t('TABLE.COPIED_ROWS', { param0: targetRows.length }) || `Copied ${targetRows.length} rows`;
+      setCopyStatus((prev) => ({ message, count: prev.count + 1 }));
+    },
+    [locale, dateFormats, visibleColumns, t],
+  );
+
+  const copyShortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘C' : 'Ctrl+C';
+  /** The built-in Copy items for a menu opened on `targetRows` (and `column`). */
+  const copyMenuItems = (targetRows: TableRow[], column?: TableColumn): ContextMenuItem[] => [
+    {
+      label: t('TABLE.COPY') || 'Copy',
+      shortcut: copyShortcut,
+      onClick: () => void copyRows(targetRows, column, false),
+    },
+    {
+      label: t('TABLE.COPY_WITH_HEADERS') || 'Copy with headers',
+      onClick: () => void copyRows(targetRows, column, true),
+    },
+  ];
+
+  // ── Row context menu ──────────────────────────
+  const [rowMenu, setRowMenu] = useState<{
+    open: boolean;
+    position: { x: number; y: number };
+    items: ContextMenuItem[];
+  }>({ open: false, position: { x: 0, y: 0 }, items: [] });
+  const closeRowMenu = useCallback(() => setRowMenu((m) => ({ ...m, open: false })), []);
+
+  const handleRowContextMenu = (row: TableRow, event: React.MouseEvent) => {
+    const target = event.target as HTMLElement;
+    // Links and form fields keep the browser's menu (open in new tab, paste…).
+    if (target.closest('a[href], input, textarea, select, [contenteditable="true"]')) return;
+    const field = target.closest<HTMLElement>('td')?.dataset.field;
+    const column = visibleColumns.find((c) => c.field === field);
+    const targetRows = copyRowsFor(row);
+    const defaultItems = copyMenuItems(targetRows, targetRows.length === 1 ? column : undefined);
+    const items = getRowContextMenuItems
+      ? getRowContextMenuItems({ row, column, copyRows: targetRows, defaultItems })
+      : defaultItems;
+    if (!items?.length) return;
+    event.preventDefault();
+    setRowMenu({ open: true, position: { x: event.clientX, y: event.clientY }, items });
+  };
+
   // ── Keyboard grid navigation ──────────────────
   const gridRef = useRef<HTMLTableElement>(null);
   const rowNumOf = (cell: HTMLTableCellElement): number | null => {
@@ -725,6 +802,25 @@ export function PlainTable({
   const gridNavProps = useGridNavigation(gridRef, {
     enabled: features.keyboardNav !== false,
     onCellKeyDown: (event, cell) => {
+      // Ctrl/Cmd+C on a body cell, unless the user has selected text to copy.
+      if (
+        clipboardEnabled
+        && (event.ctrlKey || event.metaKey)
+        && !event.altKey
+        && !event.shiftKey
+        && event.key.toLowerCase() === 'c'
+        && window.getSelection()?.isCollapsed !== false
+      ) {
+        const copyRowNum = rowNumOf(cell);
+        const row = copyRowNum === null ? undefined : rows.find((r) => r.rowNum === copyRowNum);
+        if (row) {
+          event.preventDefault();
+          const targetRows = copyRowsFor(row);
+          const column = visibleColumns.find((c) => c.field === cell.dataset.field);
+          void copyRows(targetRows, targetRows.length === 1 ? column : undefined, false);
+          return true;
+        }
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         setSelection({ ...selection, activeRow: null, selectedRows: new Set() });
@@ -1187,6 +1283,7 @@ export function PlainTable({
                       aria-rowindex={ariaRowIndexes[rowIdx]}
                       aria-selected={isSelected}
                       onClick={(e) => handleRowClick(row, e)}
+                      onContextMenu={rowMenuEnabled ? (e) => handleRowContextMenu(row, e) : undefined}
                       onDoubleClick={
                         onRowDoubleClick
                           ? (e) => onRowDoubleClick(row, e)
@@ -1336,6 +1433,23 @@ export function PlainTable({
       )}
 
       {hasTooltips && <CellTooltipLayer ref={tooltipRef} />}
+
+      {/* ── Row context menu ── */}
+      {rowMenuEnabled && (
+        <HeaderContextMenu
+          open={rowMenu.open}
+          position={rowMenu.position}
+          items={rowMenu.items}
+          onClose={closeRowMenu}
+          label={t('TABLE.ROW_OPTIONS') || 'Row options'}
+        />
+      )}
+
+      {clipboardEnabled && (
+        <div className="sr-only" role="status" aria-live="polite">
+          {copyStatus.message && <span key={copyStatus.count}>{copyStatus.message}</span>}
+        </div>
+      )}
 
       {/* ── Context Menu ── */}
       <HeaderContextMenu

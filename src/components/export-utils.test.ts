@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { rowsToCsv, buildCsvFilename } from './export-utils';
+import { rowsToCsv, rowsToTsv, cellCopyText, buildCsvFilename } from './export-utils';
 import type { TableRow, TableColumn } from './table/types';
 
 // ───────────────────────────────────────────────────────────
@@ -135,5 +135,31 @@ describe('buildCsvFilename', () => {
   it('uses "export" for empty title', () => {
     const filename = buildCsvFilename('');
     expect(filename).toMatch(/^export-\d{4}-\d{2}-\d{2}\.csv$/);
+  });
+});
+
+// ───────────────────────────────────────────────────────────
+// rowsToTsv / cellCopyText (clipboard copy)
+// ───────────────────────────────────────────────────────────
+
+describe('rowsToTsv', () => {
+  it('joins cells with tabs and rows with newlines, with an optional header line', () => {
+    const subset = rows.slice(0, 2);
+    const nameCols = columns.slice(0, 2);
+    expect(rowsToTsv(subset, nameCols)).toBe('1\tAlice Johnson\n2\tBob Smith');
+    expect(rowsToTsv(subset, nameCols, { headers: true })).toBe('ID\tName\n1\tAlice Johnson\n2\tBob Smith');
+  });
+
+  it('quotes cells holding a tab, newline or quote, as spreadsheets expect', () => {
+    const tricky: TableRow[] = [{ rowNum: 0, data: { id: 1, name: 'A\tB "C"\nD' } }];
+    expect(rowsToTsv(tricky, columns.slice(0, 2))).toBe('1\t"A\tB ""C""\nD"');
+  });
+});
+
+describe('cellCopyText', () => {
+  it("prefers the column's getSearchText over the formatted value", () => {
+    const column: TableColumn = { field: 'name', header: 'Name', getSearchText: (value) => `Dr. ${String(value)}` };
+    expect(cellCopyText(rows[0], column)).toBe('Dr. Alice Johnson');
+    expect(cellCopyText(rows[0], columns[1])).toBe('Alice Johnson');
   });
 });

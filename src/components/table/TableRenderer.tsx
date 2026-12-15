@@ -68,6 +68,10 @@ export interface TableRendererProps {
   emptyState?: EmptyStateContent;
   /** Whether filters or the global search are narrowing the rows (set by DataGrid). */
   filtered?: boolean;
+  /** Items for the plain table's row context menu. */
+  getRowContextMenuItems?: BaseTableProps['getRowContextMenuItems'];
+  /** Selected rows in display order (set by DataGrid). */
+  resolveSelectedRows?: BaseTableProps['resolveSelectedRows'];
   /** Per-column date display formats. */
   dateFormats?: Record<string, DateFormatPreset>;
   /** Update a column's date display format. */
@@ -144,6 +148,8 @@ export function TableRenderer({
   getRowStyle,
   emptyState,
   filtered,
+  getRowContextMenuItems,
+  resolveSelectedRows,
   dateFormats,
   onDateFormatChange,
   globalSearchQuery,
@@ -378,6 +384,8 @@ export function TableRenderer({
           getRowStyle={getRowStyle}
           emptyState={emptyState}
           filtered={filtered}
+          getRowContextMenuItems={getRowContextMenuItems}
+          resolveSelectedRows={resolveSelectedRows}
           dateFormats={dateFormats}
           onDateFormatChange={onDateFormatChange}
           globalSearchQuery={globalSearchQuery}

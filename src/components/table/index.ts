@@ -18,6 +18,7 @@ export type {
   CellFormatter,
   EmptyStateContent,
   EmptyStateContext,
+  RowContextMenuContext,
   BaseTableProps,
 } from './types';
 export { findSort } from './types';

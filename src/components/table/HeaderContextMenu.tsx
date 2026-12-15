@@ -26,6 +26,8 @@ export interface HeaderContextMenuProps {
   items: ContextMenuItem[];
   /** Close callback */
   onClose: () => void;
+  /** Accessible name of the menu (default "Column options") */
+  label?: string;
 }
 
 /** Enabled items of `menu` itself (not of a nested submenu). */
@@ -41,6 +43,7 @@ export function HeaderContextMenu({
   position,
   items,
   onClose,
+  label,
 }: HeaderContextMenuProps) {
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -169,7 +172,7 @@ export function HeaderContextMenu({
       className="fixed z-50 min-w-[180px] rounded-md border border-border bg-card py-1 shadow-lg"
       style={{ left: adjusted.x, top: adjusted.y }}
       role="menu"
-      aria-label={t('TABLE.COLUMN_OPTIONS') || 'Column options'}
+      aria-label={label ?? (t('TABLE.COLUMN_OPTIONS') || 'Column options')}
       tabIndex={-1}
       onKeyDown={handleMenuKeyDown}
     >

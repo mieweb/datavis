@@ -115,6 +115,8 @@ export {
   type CellFormatter,
   type EmptyStateContent,
   type EmptyStateContext,
+  type RowContextMenuContext,
+  type ContextMenuItem,
   type ColumnFilterConfig,
   type AggregateFunction,
   type GraphAxisOption,

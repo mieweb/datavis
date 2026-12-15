@@ -198,7 +198,8 @@ Every table renderer implements the [WAI-ARIA grid pattern](https://www.w3.org/W
 | Space | Toggle the row checkbox (checkbox selection) or group; otherwise activate the row |
 | F2 | Move focus into the cell's controls; Tab cycles them, Escape or F2 returns to the cell |
 | Alt+ArrowDown | Open the column filter (header) |
-| Shift+F10 / Menu key | Open the column context menu (header) |
+| Shift+F10 / Menu key | Open the column context menu (header), or the row menu (body cell, when enabled) |
+| Ctrl/Cmd+C | Copy the focused body cell, or the selected rows when its row is in a multi-row or checkbox selection |
 | Escape | Clear the row selection (plain table) |
 | Tab / Shift+Tab | Leave the grid |
 
@@ -372,8 +373,12 @@ const columns: TableColumn[] = [
 | `description` | column | Header help text: a header tooltip, and the header's accessible description |
 | `getRowClassName(row)` / `getRowStyle(row)` | grid | Class names / inline style for a data row (plain and grouped detail rows) |
 | `emptyState` | grid | Replaces "No data to display". A function receives `{ filtered }` (filters or the global search are narrowing the rows) |
+| `getRowContextMenuItems(context)` | grid | Row menu on right-click or Shift+F10. `context` has `row`, `column`, `copyRows` and `defaultItems` (Copy, Copy with headers). Return `null` or `[]` to keep the browser's menu |
+| `features.rowContextMenu` | grid | Row menu with just Copy and Copy with headers (on by default when `getRowContextMenuItems` is given) |
+| `features.clipboard` | grid | Ctrl/Cmd+C copy (default on) |
 
-- Tooltips, `renderHeader`, `description` and `emptyState` apply to the plain table.
+- Tooltips, `renderHeader`, `description`, `emptyState`, the row menu and copy apply to the plain table.
+- Copy acts on the cell, or on every selected row (in display order, including rows not rendered yet) when the cell's row is checked or part of a multi-row selection. Rows are copied as tab-separated text of the visible columns, using each column's `getSearchText` or formatted value; copies are announced to screen readers. Right-clicks on links and form fields keep the browser's menu.
 - The table shares one tooltip between its cells, so tooltip callbacks run only for the hovered or focused cell.
 - Double-click a column's resize handle to fit it to its content (header included); `autoSizeColumns` does the same from page code. Only rendered rows are measured.
 - `DataVisNitroSource` takes a `name`, used in the engine's log messages; without one the engine warns on every mount.

@@ -234,6 +234,17 @@ export interface TableFeatures {
   showMore?: boolean;
   /** Row mode — wrapped or clipped */
   rowMode?: 'wrapped' | 'clipped';
+  /**
+   * Copy with Ctrl/Cmd+C (default on, plain table): the focused cell, or the
+   * selected rows when the cell's row is part of a multi-row or checkbox
+   * selection. Copies tab-separated text.
+   */
+  clipboard?: boolean;
+  /**
+   * Right-click (or Shift+F10) menu on rows, with Copy and Copy with headers
+   * (plain table). On by default when `getRowContextMenuItems` is given.
+   */
+  rowContextMenu?: boolean;
 }
 
 // ───────────────────────────────────────────────────────────
@@ -249,6 +260,17 @@ export type CellFormatter = (
   row: RowData,
   column: TableColumn,
 ) => React.ReactNode;
+
+/** What a row context menu is opened on. */
+export interface RowContextMenuContext {
+  row: TableRow;
+  /** The cell's column; absent for the checkbox or detail-toggle cell. */
+  column?: TableColumn;
+  /** The rows a Copy from this row acts on: the selection, or just this row. */
+  copyRows: TableRow[];
+  /** The built-in items (Copy, Copy with headers), to place among your own. */
+  defaultItems: ContextMenuItem[];
+}
 
 /** What the table knows when it has no rows to show. */
 export interface EmptyStateContext {
@@ -289,6 +311,16 @@ export interface BaseTableProps {
   emptyState?: EmptyStateContent;
   /** Whether filters or the global search are narrowing the rows (set by DataGrid). */
   filtered?: boolean;
+  /**
+   * Items for the row context menu (plain table). Return `null` or `[]` to
+   * keep the browser's menu for that row.
+   */
+  getRowContextMenuItems?: (context: RowContextMenuContext) => ContextMenuItem[] | null | undefined;
+  /**
+   * The selected rows in display order, including rows not rendered yet
+   * (set by DataGrid; the table falls back to its own rows).
+   */
+  resolveSelectedRows?: (ids: ReadonlySet<number>) => TableRow[];
   /** Per-column date display formats. */
   dateFormats?: Record<string, DateFormatPreset>;
   /** Update a column's date display format. */
