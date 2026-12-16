@@ -11,6 +11,7 @@ import {
   type DataGridHandle,
   type DataVisNitroColumn,
   type DataVisNitroGridProps,
+  type CellEditChange,
   type ContextMenuItem,
   type EmptyStateContext,
   type RowContextMenuContext,
@@ -113,7 +114,7 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 - **Keyboard:** each table (plain, grouped and pivot) follows the WAI-ARIA grid pattern and is a single Tab stop. Arrow keys (or \`j\`/\`k\`) move between cells; Home/End and Ctrl+Home/End jump to row or grid ends; PageUp/PageDown move a page of rows. On a header, Enter sorts (Shift+Enter adds to the sort), Alt+ArrowDown opens the column filter and Shift+F10 the column menu. On a body cell, Shift+F10 opens the row menu when one is enabled, and Ctrl/Cmd+C copies the cell (or the selected rows). On a row, Enter drills down, activates the row or enters the cell's control, and Space toggles the row checkbox or group. F2 moves into a cell's controls; Escape returns to the cell. Controls you render with \`formatCell\` stay in the Tab order, so keep each row's actions in one cell.
 - **Theming:** the grid follows the active brand and dark mode through the DataVis colour scheme; per-cell styling goes through a column's \`renderCell\` or \`formatCell\`, per-row styling through \`getRowClassName\` / \`getRowStyle\`.
 - **\`formatCell\` and \`renderCell\` return \`undefined\` for cells they don't handle** — those cells keep the default formatting and search highlighting.
-- **Cell tooltips, custom headers, column descriptions and \`emptyState\`** apply to the plain table, not grouped or pivoted output.
+- **Cell tooltips, custom headers, column descriptions, \`emptyState\` and inline editing** apply to the plain table, not grouped or pivoted output.
 - Saved perspectives persist in \`localStorage\` only on trusted workstations; public kiosks keep them in memory until refresh.
 - Renders inline (no portal); the host controls height and scrolling.`,
       },
@@ -1128,4 +1129,109 @@ export const RowContextMenuAndCopy: Story = {
     },
   },
   render: () => <RowMenuDemo />,
+};
+
+const EDIT_TYPE_INFO = [
+  { field: 'id', type: 'number' },
+  { field: 'name', type: 'string' },
+  { field: 'department', type: 'string' },
+  { field: 'status', type: 'string' },
+  { field: 'start_date', type: 'date' },
+];
+
+const EDIT_ROWS = [
+  { id: 1, name: 'Alice Johnson', department: 'Engineering', status: 'Active', start_date: '2023-01-15' },
+  { id: 2, name: 'Bob Smith', department: 'Marketing', status: 'On Leave', start_date: '2022-06-01' },
+  { id: 3, name: 'Carol White', department: 'Engineering', status: 'Active', start_date: '2021-03-20' },
+  { id: 4, name: 'David Brown', department: 'Sales', status: 'Inactive', start_date: '2023-08-10' },
+  { id: 5, name: 'Eva Martinez', department: 'Engineering', status: 'Active', start_date: '2020-11-05' },
+];
+
+const toOptions = (values: string[]) => values.map((value) => ({ value, label: value }));
+
+const EDIT_COLUMNS: TableColumn[] = [
+  { field: 'id', header: 'ID', width: 60 },
+  {
+    field: 'name',
+    header: 'Name',
+    editable: true,
+    validate: (value) => (String(value ?? '').trim() ? null : 'Name is required'),
+  },
+  {
+    field: 'department',
+    header: 'Department',
+    editable: true,
+    editor: 'select',
+    editorParams: { options: toOptions(['Engineering', 'Marketing', 'Sales', 'Finance']) },
+  },
+  {
+    field: 'status',
+    header: 'Status',
+    // Inactive employees are read-only.
+    editable: (row) => row.status !== 'Inactive',
+    editor: 'select',
+    editorParams: { options: toOptions(['Active', 'On Leave', 'Inactive']) },
+  },
+  { field: 'start_date', header: 'Start date', editable: true, editor: 'date' },
+];
+
+let editSourceCount = 0;
+
+const InlineEditingDemo = () => {
+  const grid = useRef<DataGridHandle>(null);
+  const rowsRef = useRef(EDIT_ROWS.map((row) => ({ ...row })));
+  // Published before the first render: the source reads it when it mounts.
+  const [varName] = useState(() => {
+    const name = `__datavis_story_edit_${++editSourceCount}`;
+    (window as unknown as Record<string, unknown>)[name] = { typeInfo: EDIT_TYPE_INFO, data: rowsRef.current };
+    return name;
+  });
+  const [message, setMessage] = useState('');
+
+  useEffect(
+    () => () => {
+      delete (window as unknown as Record<string, unknown>)[varName];
+    },
+    [varName]
+  );
+
+  // A pretend server: saving takes a moment and rejects the name "FAIL".
+  const saveEdit = async ({ row, field, newValue }: CellEditChange) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    if (newValue === 'FAIL') throw new Error('The server rejected this name');
+    rowsRef.current = rowsRef.current.map((r) => (r.id === row.data.id ? { ...r, [field]: newValue } : r));
+    (window as unknown as Record<string, unknown>)[varName] = { typeInfo: EDIT_TYPE_INFO, data: rowsRef.current };
+    grid.current?.refresh();
+    setMessage(`Saved ${field} for ${String(row.data.name)}`);
+  };
+
+  return (
+    <div>
+      <p className="mb-2 min-h-5 text-sm text-gray-600 dark:text-neutral-300" role="status">
+        {message}
+      </p>
+      <DataVisNitroSource type="local" varName={varName} name="Editable roster">
+        <DataVisNitroGrid
+          ref={grid}
+          title="Roster"
+          columns={EDIT_COLUMNS}
+          height="360px"
+          onCellEdit={saveEdit}
+        />
+      </DataVisNitroSource>
+    </div>
+  );
+};
+
+export const InlineEditing: Story = {
+  name: 'Inline Editing',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Columns marked `editable` (or a function of the row: Inactive statuses are read-only here) edit in place. Double-click a cell, or press Enter, F2 or start typing on a focused one. Enter saves, Tab saves and moves to the next editable cell, Escape cancels, and leaving the cell saves. `editor` picks a built-in (`text`, `number`, `textarea`, `select`, `checkbox`, `date`) or a component with AG Grid-style props; `editorPopup` shows it over the cell. `validate` keeps the editor open with a message (try clearing a name). `onCellEdit` saves: the cell shows the new value while its promise is pending, and if it rejects the cell reverts and shows the error (try the name "FAIL"). Saves are announced to screen readers.',
+      },
+    },
+  },
+  render: () => <InlineEditingDemo />,
 };

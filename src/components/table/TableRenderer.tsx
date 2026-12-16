@@ -68,6 +68,8 @@ export interface TableRendererProps {
   emptyState?: EmptyStateContent;
   /** Whether filters or the global search are narrowing the rows (set by DataGrid). */
   filtered?: boolean;
+  /** Save an edited cell (plain table); a rejected promise reverts the cell. */
+  onCellEdit?: BaseTableProps['onCellEdit'];
   /** Items for the plain table's row context menu. */
   getRowContextMenuItems?: BaseTableProps['getRowContextMenuItems'];
   /** Selected rows in display order (set by DataGrid). */
@@ -150,6 +152,7 @@ export function TableRenderer({
   filtered,
   getRowContextMenuItems,
   resolveSelectedRows,
+  onCellEdit,
   dateFormats,
   onDateFormatChange,
   globalSearchQuery,
@@ -386,6 +389,7 @@ export function TableRenderer({
           filtered={filtered}
           getRowContextMenuItems={getRowContextMenuItems}
           resolveSelectedRows={resolveSelectedRows}
+          onCellEdit={onCellEdit}
           dateFormats={dateFormats}
           onDateFormatChange={onDateFormatChange}
           globalSearchQuery={globalSearchQuery}

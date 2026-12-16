@@ -24,6 +24,7 @@ import { createMockView, DEMO_AGG_FUNCTIONS, demoTrans, type MockView } from '..
 import type { PrefsInstance } from '../adapters/use-prefs';
 import type { ColumnStateEntry, DataGridHandle } from '../components/grid-api';
 import type {
+  CellEditChange,
   ContextMenuItem,
   EmptyStateContext,
   MultiSortSpec,
@@ -308,7 +309,8 @@ type HarnessScenario =
   | 'sticky-viewport'
   | 'sticky-container'
   | 'checkbox'
-  | 'grid-ux';
+  | 'grid-ux'
+  | 'editing';
 
 interface HarnessConfig {
   id: string;
@@ -343,6 +345,7 @@ function getScenarioFromSearch(): HarnessScenario {
     || scenario === 'sticky-container'
     || scenario === 'checkbox'
     || scenario === 'grid-ux'
+    || scenario === 'editing'
   ) {
     return scenario;
   }
@@ -425,6 +428,15 @@ function getScenarioConfig(scenario: HarnessScenario): HarnessConfig {
       data: generateWideData(20),
       columns: WIDE_COLUMNS,
       filters: WIDE_FILTERS,
+    };
+  }
+  if (scenario === 'editing') {
+    return {
+      id: 'grid-editing',
+      title: 'Editing Harness Grid',
+      data: SIMPLE_DATA,
+      columns: EDITING_COLUMNS,
+      filters: SIMPLE_FILTERS,
     };
   }
   if (scenario === 'grid-ux') {
@@ -550,6 +562,52 @@ const GRID_UX_COLUMNS: TableColumn[] = SIMPLE_COLUMNS.map((column) => {
       return column;
   }
 });
+
+/** `editing`: one column per built-in editor; saving "FAIL" as a name is rejected. */
+const EDITING_COLUMNS: TableColumn[] = SIMPLE_COLUMNS.map((column) => {
+  switch (column.field) {
+    case 'name':
+      return {
+        ...column,
+        editable: true,
+        validate: (value) => (String(value ?? '').trim() ? null : 'Name is required'),
+      };
+    case 'department':
+      return {
+        ...column,
+        editable: true,
+        editor: 'select',
+        editorParams: {
+          options: ['Engineering', 'Marketing', 'Design', 'Finance'].map((d) => ({ value: d, label: d })),
+          allowEmpty: true,
+          emptyLabel: 'No department',
+        },
+      };
+    case 'salary':
+      return {
+        ...column,
+        editable: true,
+        editor: 'number',
+        validate: (value) => (typeof value === 'number' && value < 0 ? 'Salary cannot be negative' : null),
+      };
+    case 'hireDate':
+      return { ...column, editable: true, editor: 'date' };
+    case 'active':
+      return { ...column, editable: true, editor: 'checkbox' };
+    case 'manager':
+      // Only rows that have a manager can change it.
+      return { ...column, editable: (row) => Boolean(row.manager), editor: 'textarea', editorPopup: true };
+    default:
+      return column;
+  }
+});
+
+async function editingSave(change: CellEditChange) {
+  const win = window as unknown as { __wcdvEdits?: unknown[] };
+  win.__wcdvEdits = [...(win.__wcdvEdits ?? []), { field: change.field, oldValue: change.oldValue, newValue: change.newValue }];
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  if (change.newValue === 'FAIL') throw new Error('Server rejected the name');
+}
 
 function gridUxFormatCell(value: unknown, _row: RowData, column: TableColumn) {
   return column.field === 'empId' ? `#${String(value)}` : undefined;
@@ -925,6 +983,18 @@ function HarnessGrid({
             rowSelection: scenario === 'checkbox' ? 'checkbox' : true,
           }}
           formatCell={scenario === 'grid-ux' ? gridUxFormatCell : formatCell}
+          {...(scenario === 'editing'
+            ? {
+                onCellEdit: editingSave,
+                features: {
+                  columnResize: true,
+                  keyboardNav: true,
+                  zebraStripe: true,
+                  rowSelection: true,
+                  editTrigger: new URLSearchParams(window.location.search).get('editTrigger') === 'click' ? 'click' as const : 'doubleClick' as const,
+                },
+              }
+            : {})}
           {...(scenario === 'grid-ux'
             ? {
                 getRowClassName: gridUxRowClassName,

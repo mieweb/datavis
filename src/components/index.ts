@@ -142,6 +142,10 @@ export type {
   EmptyStateContent,
   EmptyStateContext,
   RowContextMenuContext,
+  BuiltInCellEditor,
+  CellEditorProps,
+  CellEditorComponent,
+  CellEditChange,
   BaseTableProps,
 } from './table/types';
 

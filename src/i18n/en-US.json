@@ -447,5 +447,9 @@
   "TABLE.COPY": "Copy",
   "TABLE.COPY_FAILED": "Could not copy to the clipboard",
   "TABLE.COPY_WITH_HEADERS": "Copy with headers",
-  "TABLE.ROW_OPTIONS": "Row options"
+  "TABLE.ROW_OPTIONS": "Row options",
+  "TABLE.EDIT_CELL": "Edit {{param0}}",
+  "TABLE.EDIT_FAILED": "Could not save the change",
+  "TABLE.EDIT_FAILED_ON": "{{param0}} wasn't saved: {{param1}}",
+  "TABLE.EDIT_DISCARDED": "{{param0}} not changed: {{param1}}"
 }

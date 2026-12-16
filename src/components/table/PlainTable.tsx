@@ -46,6 +46,7 @@ import { SortIndicator } from './SortIndicator';
 import { customCellContent, formatCellValue, formatAggregateNumber, DATE_FORMAT_PRESETS, type DateFormatPreset } from './format-cell';
 import { CellTooltipLayer, type CellTooltipController } from './CellTooltipLayer';
 import { clampColumnWidth, measureColumnWidth } from './column-autosize';
+import { CellEditorHost, isCellEditable, useCellEditing } from './useCellEditing';
 import { COLUMN_DRAG_MIME } from '../controls/column-drag';
 import { cellCopyText, copyToClipboard, rowsToTsv } from '../export-utils';
 import { cellMatchesGlobalSearch, splitHighlightedText } from '../global-search/search-utils';
@@ -409,6 +410,7 @@ export function PlainTable({
   filtered = false,
   getRowContextMenuItems,
   resolveSelectedRows,
+  onCellEdit,
   dateFormats: controlledDateFormats,
   onDateFormatChange,
   globalSearchQuery = '',
@@ -722,8 +724,12 @@ export function PlainTable({
   // ── Copy (Ctrl/Cmd+C and the row menu) ─────────
   const clipboardEnabled = features.clipboard !== false;
   const rowMenuEnabled = features.rowContextMenu ?? Boolean(getRowContextMenuItems);
-  /** Announced after a copy; the counter re-announces a repeated message. */
-  const [copyStatus, setCopyStatus] = useState({ message: '', count: 0 });
+  /** Announced by the live region; the counter re-announces a repeated message. */
+  const [liveStatus, setLiveStatus] = useState({ message: '', count: 0 });
+  const announce = useCallback(
+    (message: string) => setLiveStatus((prev) => ({ message, count: prev.count + 1 })),
+    [],
+  );
 
   /** Rows a copy from `row` covers: the selection when `row` is in a multi-row (or checkbox) selection, else `row`. */
   const copyRowsFor = useCallback(
@@ -750,9 +756,9 @@ export function PlainTable({
         : single
           ? t('TABLE.COPIED_CELL') || 'Copied cell'
           : t('TABLE.COPIED_ROWS', { param0: targetRows.length }) || `Copied ${targetRows.length} rows`;
-      setCopyStatus((prev) => ({ message, count: prev.count + 1 }));
+      announce(message);
     },
-    [locale, dateFormats, visibleColumns, t],
+    [locale, dateFormats, visibleColumns, t, announce],
   );
 
   const copyShortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘C' : 'Ctrl+C';
@@ -795,6 +801,17 @@ export function PlainTable({
 
   // ── Keyboard grid navigation ──────────────────
   const gridRef = useRef<HTMLTableElement>(null);
+
+  // ── Inline editing ────────────────────────────
+  const getCell = useCallback(
+    (rowNum: number, field: string) =>
+      gridRef.current?.querySelector<HTMLTableCellElement>(
+        `tr[data-row-num="${rowNum}"] > td[data-field="${CSS.escape(field)}"]`,
+      ) ?? null,
+    [],
+  );
+  const editing = useCellEditing({ rows, columns: visibleColumns, onCellEdit, announce, getCell });
+  const editTrigger = features.editTrigger ?? 'doubleClick';
   const rowNumOf = (cell: HTMLTableCellElement): number | null => {
     const value = (cell.parentElement as HTMLTableRowElement | null)?.dataset.rowNum;
     return value === undefined ? null : Number(value);
@@ -802,6 +819,22 @@ export function PlainTable({
   const gridNavProps = useGridNavigation(gridRef, {
     enabled: features.keyboardNav !== false,
     onCellKeyDown: (event, cell) => {
+      // Enter / F2 / typing starts editing an editable cell.
+      const editRowNum = rowNumOf(cell);
+      const editColumn = visibleColumns.find((c) => c.field === cell.dataset.field);
+      const editRow = editRowNum === null ? undefined : rows.find((r) => r.rowNum === editRowNum);
+      if (editRow && editColumn && isCellEditable(editColumn, editRow)) {
+        const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+        let eventKey: string | null | undefined;
+        if (event.key === 'Enter' || event.key === 'F2') eventKey = null;
+        else if (plain && (event.key === 'Backspace' || event.key === 'Delete')) eventKey = '';
+        else if (plain && event.key.length === 1 && event.key !== ' ') eventKey = event.key;
+        if (eventKey !== undefined) {
+          event.preventDefault();
+          editing.startEdit(editRow, editColumn, eventKey);
+          return true;
+        }
+      }
       // Ctrl/Cmd+C on a body cell, unless the user has selected text to copy.
       if (
         clipboardEnabled
@@ -1090,8 +1123,10 @@ export function PlainTable({
   /** A cell's content, and whether a custom renderer (not the default) made it. */
   const renderCell = useCallback(
     (row: TableRow, column: TableColumn): { content: React.ReactNode; custom: boolean } => {
-      const value = row.data[column.field];
-      const custom = customCellContent(column, value, row.data, formatCell);
+      // A value being saved (or just saved) shows until the row's data is replaced.
+      const value = editing.valueOf(row, column.field);
+      const data = Object.is(value, row.data[column.field]) ? row.data : { ...row.data, [column.field]: value };
+      const custom = customCellContent(column, value, data, formatCell);
       if (custom !== undefined) return { content: custom, custom: true };
       const displayText = formatCellValue(value, column.typeInfo, locale, dateFormats[column.field]);
       if (!globalSearchQuery) return { content: displayText, custom: false };
@@ -1109,7 +1144,7 @@ export function PlainTable({
         ),
       };
     },
-    [formatCell, locale, dateFormats, globalSearchQuery],
+    [formatCell, locale, dateFormats, globalSearchQuery, editing.valueOf],
   );
 
   // ── Cell alignment ────────────────────────────
@@ -1329,15 +1364,24 @@ export function PlainTable({
                         const customCellMatches =
                           cell.custom
                           && cellMatchesGlobalSearch(row.data, col, globalSearchQuery, { locale, dateFormats });
+                        const editable = isCellEditable(col, row);
+                        const isEditing = editing.editing?.rowNum === row.rowNum && editing.editing.field === col.field;
+                        const saving = editable && editing.isSaving(row.rowNum, col.field);
+                        const editError = editable ? editing.errorOf(row.rowNum, col.field) : undefined;
+                        const startFromPointer = (e: React.MouseEvent) => {
+                          if (!editable || isEditing) return;
+                          e.stopPropagation();
+                          editing.startEdit(row, col);
+                        };
                         return (
                         <td
                           key={col.field}
                           data-field={col.field}
                           className={`wcdv-td border-r border-border px-2 py-1 text-sm ${getCellAlign(col)} ${
-                            features.rowMode === 'clipped'
+                            features.rowMode === 'clipped' && !isEditing
                               ? 'truncate max-w-0'
                               : ''
-                          } ${col.className ?? ''}${bodyPinStyle ? ' bg-card' : ''}${isLastPin ? ' wcdv-pin-separator' : ''}${customCellMatches ? ' wcdv-search-cell-match' : ''}`}
+                          } ${col.className ?? ''}${bodyPinStyle ? ' bg-card' : ''}${isLastPin ? ' wcdv-pin-separator' : ''}${customCellMatches ? ' wcdv-search-cell-match' : ''}${editable ? ' wcdv-td-editable' : ''}${isEditing ? ' wcdv-td-editing' : ''}${saving ? ' wcdv-td-saving' : ''}${editError ? ' wcdv-td-edit-error' : ''}`}
                           style={{
                             width: col.width,
                             minWidth: col.minWidth ?? 50,
@@ -1345,8 +1389,26 @@ export function PlainTable({
                             ...bodyPinStyle,
                           }}
                           role="gridcell"
+                          aria-readonly={editable ? false : undefined}
+                          aria-busy={saving || undefined}
+                          aria-invalid={editError ? true : undefined}
+                          title={editError}
+                          onClick={editTrigger === 'click' ? startFromPointer : undefined}
+                          onDoubleClick={editTrigger === 'doubleClick' ? startFromPointer : undefined}
                         >
-                          {cell.content}
+                          {isEditing ? (
+                            <CellEditorHost
+                              row={row}
+                              column={col}
+                              value={editing.valueOf(row, col.field)}
+                              eventKey={editing.editing!.eventKey}
+                              error={editing.editing!.error}
+                              onValueChange={editing.reportValue}
+                              onStop={editing.stopEdit}
+                            />
+                          ) : (
+                            cell.content
+                          )}
                         </td>
                         );
                       })}
@@ -1445,11 +1507,9 @@ export function PlainTable({
         />
       )}
 
-      {clipboardEnabled && (
-        <div className="sr-only" role="status" aria-live="polite">
-          {copyStatus.message && <span key={copyStatus.count}>{copyStatus.message}</span>}
-        </div>
-      )}
+      <div className="sr-only" role="status" aria-live="polite">
+        {liveStatus.message && <span key={liveStatus.count}>{liveStatus.message}</span>}
+      </div>
 
       {/* ── Context Menu ── */}
       <HeaderContextMenu

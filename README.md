@@ -200,6 +200,7 @@ Every table renderer implements the [WAI-ARIA grid pattern](https://www.w3.org/W
 | Alt+ArrowDown | Open the column filter (header) |
 | Shift+F10 / Menu key | Open the column context menu (header), or the row menu (body cell, when enabled) |
 | Ctrl/Cmd+C | Copy the focused body cell, or the selected rows when its row is in a multi-row or checkbox selection |
+| Enter / F2 / typing | Edit the focused cell, when its column is `editable` (see Inline editing) |
 | Escape | Clear the row selection (plain table) |
 | Tab / Shift+Tab | Leave the grid |
 
@@ -383,6 +384,40 @@ const columns: TableColumn[] = [
 - Double-click a column's resize handle to fit it to its content (header included); `autoSizeColumns` does the same from page code. Only rendered rows are measured.
 - `DataVisNitroSource` takes a `name`, used in the engine's log messages; without one the engine warns on every mount.
 - The plain table's scroll container has the `wcdv-table-scroll` class for host styling, such as always-visible scrollbars.
+
+### Inline editing
+
+```tsx
+const columns: TableColumn[] = [
+  { field: 'name', header: 'Name', editable: true, validate: (v) => (String(v ?? '').trim() ? null : 'Name is required') },
+  { field: 'industry', header: 'Industry', editable: true, editor: 'select', editorParams: { options, allowEmpty: true } },
+  { field: 'notes', header: 'Notes', editable: (row) => !row.locked, editor: 'textarea', editorPopup: true },
+  { field: 'tier', header: 'Tier', editable: true, editor: MyTierEditor }, // AG Grid-style React editor
+];
+
+<DataVisNitroGrid
+  columns={columns}
+  features={{ editTrigger: 'click' }}
+  onCellEdit={async ({ row, field, newValue }) => {
+    await api.update(row.data.id, { [field]: newValue }); // reject to revert the cell
+    refreshRows();
+  }}
+/>;
+```
+
+| Option | Where | Does |
+|---|---|---|
+| `editable` | column | `true`, or a function of the row, makes cells editable |
+| `editor` | column | `'text'` (default), `'number'`, `'textarea'`, `'select'` (`options`, `allowEmpty`, `emptyLabel`, `multiple` in `editorParams`), `'checkbox'`, `'date'`, or a component |
+| `editorParams` / `editorPopup` | column | Props for the editor, and showing it in a popup over the cell (as AG Grid's `cellEditorParams` / `cellEditorPopup`) |
+| `validate(value, row)` | column | Return a message to keep the editor open (Enter/Tab) or drop the change (leaving the cell) |
+| `onCellEdit(change)` | grid | Save `{ row, column, field, oldValue, newValue }`. While a returned promise is pending the cell shows the new value; if it rejects the cell reverts and shows the error |
+| `features.editTrigger` | grid | `'doubleClick'` (default) or `'click'` (as AG Grid's `singleClickEdit`) |
+
+- Enter, F2 or typing a character starts editing a focused cell (typing replaces the value; Backspace/Delete starts empty). Enter saves, Tab / Shift+Tab save and move to the next / previous editable cell, Escape cancels, and leaving the cell saves.
+- A component editor receives `value`, `row`, `column`, `onValueChange(value)`, `stopEditing(cancel?)`, `eventKey` and `editorParams` — the shape of AG Grid's React cell editors.
+- A saved value shows until the row's data object is replaced, so update the source (and refresh) after saving. Save errors and validation messages are announced to screen readers.
+- Inline editing applies to the plain table.
 
 ---
 

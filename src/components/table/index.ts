@@ -19,6 +19,10 @@ export type {
   EmptyStateContent,
   EmptyStateContext,
   RowContextMenuContext,
+  BuiltInCellEditor,
+  CellEditorProps,
+  CellEditorComponent,
+  CellEditChange,
   BaseTableProps,
 } from './types';
 export { findSort } from './types';

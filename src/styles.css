@@ -53,6 +53,33 @@
   display: none;
 }
 
+/* Inline editing: the editor fills its cell; saving and failed saves are marked. */
+.wcdv-td-editable {
+  cursor: text;
+}
+
+.wcdv-td-editing {
+  padding: 2px !important;
+  overflow: visible;
+}
+
+.wcdv-td-saving {
+  opacity: 0.6;
+}
+
+.wcdv-td-edit-error {
+  box-shadow: inset 0 0 0 2px var(--color-destructive, var(--mieweb-destructive, #dc2626));
+}
+
+/* Darker than the destructive token so the message passes contrast on zebra rows. */
+.wcdv-cell-edit-error {
+  color: var(--color-red-700, var(--mieweb-red-700, #b91c1c));
+}
+
+:is(.dark, [data-theme='dark']) .wcdv-cell-edit-error {
+  color: var(--color-red-300, var(--mieweb-red-300, #fca5a5));
+}
+
 .wcdv-search-match {
   background: var(--color-warning-200, #fde68a);
   color: inherit;

@@ -69,6 +69,16 @@ export interface TableColumn {
   renderHeader?: (column: TableColumn) => React.ReactNode;
   /** Help text for the column, shown as a header tooltip and announced with the header (plain table). */
   description?: string;
+  /** Whether cells can be edited in place (plain table); a function decides per row. */
+  editable?: boolean | ((row: RowData) => boolean);
+  /** Editor for this column's cells: a built-in kind (default `'text'`) or a component. */
+  editor?: BuiltInCellEditor | CellEditorComponent;
+  /** Extra props for the editor, e.g. `{ options }` for `'select'` (like AG Grid's cellEditorParams). */
+  editorParams?: Record<string, unknown>;
+  /** Show the editor in a popup over the cell instead of inside it (like AG Grid's cellEditorPopup). */
+  editorPopup?: boolean;
+  /** Check an edited value before it is saved; return a message to keep the editor open. */
+  validate?: (value: unknown, row: RowData) => string | null | undefined;
   /**
    * Custom sort order for this column, comparing whole rows (negative when
    * `a` sorts first in ascending order). Applies to client-side plain data;
@@ -245,6 +255,8 @@ export interface TableFeatures {
    * (plain table). On by default when `getRowContextMenuItems` is given.
    */
   rowContextMenu?: boolean;
+  /** What starts editing an editable cell with the mouse (default `'doubleClick'`). */
+  editTrigger?: 'click' | 'doubleClick';
 }
 
 // ───────────────────────────────────────────────────────────
@@ -260,6 +272,47 @@ export type CellFormatter = (
   row: RowData,
   column: TableColumn,
 ) => React.ReactNode;
+
+// ───────────────────────────────────────────────────────────
+// Cell editing
+// ───────────────────────────────────────────────────────────
+
+/** Editors DataVis provides; `select` takes `options` (and `multiple`) in `editorParams`. */
+export type BuiltInCellEditor = 'text' | 'number' | 'textarea' | 'select' | 'checkbox' | 'date';
+
+/**
+ * Props for a cell editor component. They mirror AG Grid's React cell editor
+ * props (`value`, `onValueChange`, `stopEditing`, `eventKey`), so existing
+ * editors port with little change; `editorParams` are spread in as well.
+ */
+export interface CellEditorProps {
+  /** The cell's value when editing started. */
+  value: unknown;
+  row: RowData;
+  column: TableColumn;
+  /** Report the edited value; the latest one is saved on commit. */
+  onValueChange: (value: unknown) => void;
+  /** Finish editing: save the reported value, or discard it with `cancel`. */
+  stopEditing: (cancel?: boolean) => void;
+  /** The printable key that started the edit, if typing started it. */
+  eventKey?: string | null;
+  /** Validation message from the last attempt to save. */
+  error?: string;
+  /** Accessible name for the editor's input. */
+  'aria-label': string;
+  [param: string]: unknown;
+}
+
+export type CellEditorComponent = React.ComponentType<CellEditorProps>;
+
+/** An edit to save, passed to `onCellEdit`. */
+export interface CellEditChange {
+  row: TableRow;
+  column: TableColumn;
+  field: string;
+  oldValue: unknown;
+  newValue: unknown;
+}
 
 /** What a row context menu is opened on. */
 export interface RowContextMenuContext {
@@ -321,6 +374,11 @@ export interface BaseTableProps {
    * (set by DataGrid; the table falls back to its own rows).
    */
   resolveSelectedRows?: (ids: ReadonlySet<number>) => TableRow[];
+  /**
+   * Save an edited cell (plain table). While a returned promise is pending the
+   * cell shows the new value; if it rejects the cell reverts and shows the error.
+   */
+  onCellEdit?: (change: CellEditChange) => void | Promise<void>;
   /** Per-column date display formats. */
   dateFormats?: Record<string, DateFormatPreset>;
   /** Update a column's date display format. */
