@@ -84,3 +84,11 @@ export {
   type SerializedOrdMap,
   type FieldTypeEntry,
 } from './colconfig-adapter';
+
+export type {
+  FunctionSourceFieldType,
+  FunctionSourceResult,
+  FunctionSourceRow,
+  FunctionSourceRowId,
+  FunctionSourceSpec,
+} from './function-source';

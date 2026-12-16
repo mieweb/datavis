@@ -276,10 +276,9 @@ export function useView(view: ViewInstance, autoFetch = true): UseViewReturn {
     getTypeInfo: (typeInfo: unknown) => {
       setState((s) => ({ ...s, typeInfo }));
     },
-    dataUpdated: () => {
-      // Source has new data — view will re-process
-      setState((s) => ({ ...s, loading: true }));
-    },
+    // No `dataUpdated` handler: the re-pull that follows it (DataGrid calls
+    // getData) fires workBegin/workEnd. Setting `loading` here, after an
+    // in-memory re-pull already finished, left it stuck on.
     // Config sync events — fired when prefs loads a perspective or external code calls set*
     groupSet: (spec: unknown) => {
       setState((s) => ({ ...s, groupSpec: spec ?? null }));

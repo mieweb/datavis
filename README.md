@@ -262,6 +262,39 @@ The adapter layer bridges the legacy `wcdatavis` data-processing objects into Re
 
 ---
 
+## Data Sources
+
+`DataVisNitroSource` loads the rows; `DataVisNitroGrid` inside it renders them.
+
+| `type` | Rows come from |
+|--------|----------------|
+| `data` | The `data` prop (an array of row objects). A new array re-runs the view |
+| `function` | `fetch()`, which returns the rows or a promise of them (e.g. a Meteor method). Called when the view first needs data and on each `refresh()` |
+| `http` | A `url` returning JSON, XML or CSV |
+| `local` | A `window` global named by `varName` |
+| `file` | A file the user picks |
+
+```tsx
+<DataVisNitroSource type="data" data={companies} rowId="id" name="Companies">
+  <DataVisNitroGrid columns={columns} features={{ rowSelection: 'checkbox' }} />
+</DataVisNitroSource>
+
+<DataVisNitroSource
+  type="function"
+  fetch={() => Meteor.callAsync('orders.list')}
+  typeInfo={[{ field: 'total', type: 'currency' }]}
+  rowId="_id"
+>
+  <DataVisNitroGrid ref={grid} columns={columns} />
+</DataVisNitroSource>
+// grid.current.refresh() calls fetch again.
+```
+
+- `data` and `function` keep the rows out of `window` (unlike `local`), which matters for pages showing PHI and for CSPs that block `blob:` URLs.
+- New data (a new `data` array or `refresh()`) re-runs the view and keeps its filters, sort, grouping and scroll position.
+- `rowId` (a field name, or a function of the row) gives each row its own id. Without it, rows are identified by position, so when new data reorders the rows the selection can land on different rows. Ids must be unique.
+- `typeInfo` sets field types (`string`, `number`, `currency`, `date`, `datetime`, `time`); fields it doesn't list get a type inferred from their values.
+
 ## Perspective Persistence
 
 Perspectives live in a datavis-ace `Prefs` instance, which saves through a backend. Without configuration that is `localStorage`. To store perspectives somewhere else — a server, with sharing — implement a `PerspectiveStore` and register it ([`src/prefs/`](src/prefs/README.md)):

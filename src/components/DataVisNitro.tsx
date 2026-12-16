@@ -7,6 +7,13 @@ import React, {
   useRef,
 } from 'react';
 import { ComputedView, Source } from 'datavis-ace';
+import type {
+  FunctionSourceFieldType,
+  FunctionSourceResult,
+  FunctionSourceRow,
+  FunctionSourceRowId,
+} from '../adapters/function-source';
+import { registerFunctionSource } from '../adapters/function-source';
 
 import {
   buildAggregateFunctions,
@@ -29,7 +36,7 @@ import type { TableColumn, TableFeatures } from './table/types';
 
 type TranslateFn = (key: string, ...args: unknown[]) => string;
 
-type DataVisNitroSourceType = 'http' | 'local' | 'file';
+type DataVisNitroSourceType = 'http' | 'local' | 'file' | 'function' | 'data';
 
 export interface DataVisNitroGroupField {
   field: string;
@@ -69,10 +76,41 @@ interface FileDataVisNitroSourceProps
   type: 'file';
 }
 
+interface RowSourceProps extends DataVisNitroSourceConfigurationProps {
+  /** Field types (e.g. `{ field: 'amount', type: 'number' }`); unlisted fields are guessed. */
+  typeInfo?: readonly FunctionSourceFieldType[];
+  /**
+   * The row's own id: a field name, or a function of the row. Ids must be
+   * unique. Selection then follows the row, not its position, when new data
+   * reorders the rows.
+   */
+  rowId?: FunctionSourceRowId;
+}
+
+interface FunctionDataVisNitroSourceProps extends RowSourceProps {
+  type: 'function';
+  /**
+   * Returns the rows, or a promise of them (e.g. from a Meteor method).
+   * Called when the view first needs data and on each `refresh()`.
+   */
+  fetch: () => FunctionSourceResult | Promise<FunctionSourceResult>;
+}
+
+interface DataDataVisNitroSourceProps extends RowSourceProps {
+  type: 'data';
+  /**
+   * The rows. A new array re-runs the view, keeping its filters, sort and
+   * grouping, and the selection of rows that keep their `rowId`.
+   */
+  data: readonly FunctionSourceRow[];
+}
+
 export type DataVisNitroSourceProps =
   | HttpDataVisNitroSourceProps
   | LocalDataVisNitroSourceProps
-  | FileDataVisNitroSourceProps;
+  | FileDataVisNitroSourceProps
+  | FunctionDataVisNitroSourceProps
+  | DataDataVisNitroSourceProps;
 
 type TrackedViewInstance = ViewInstance & {
   _dvType: DataVisNitroSourceType;
@@ -153,11 +191,23 @@ function mergeTableDef(
   };
 }
 
+/** Rows for a function or data source, with its typeInfo unless the result has its own. */
+async function fetchRows(props: DataVisNitroSourceProps): Promise<FunctionSourceResult> {
+  if (props.type !== 'function' && props.type !== 'data') return [];
+  const result = props.type === 'data' ? props.data : await props.fetch();
+  if (Array.isArray(result)) return { data: result, typeInfo: props.typeInfo };
+  const { data, typeInfo } = result as Exclude<FunctionSourceResult, readonly FunctionSourceRow[]>;
+  return { data, typeInfo: typeInfo ?? props.typeInfo };
+}
+
 function DataVisNitroSource(props: DataVisNitroSourceProps) {
   const { type, children, groupBy, aggregates, name } = props;
   const url = props.type === 'http' ? props.url : undefined;
   const varName = props.type === 'local' ? props.varName : undefined;
   const viewRef = useRef<TrackedViewInstance | null>(null);
+  // The engine reads the current rows, fetch and rowId when it (re)fetches.
+  const latestRef = useRef(props);
+  latestRef.current = props;
 
   if (
     viewRef.current === null ||
@@ -166,9 +216,27 @@ function DataVisNitroSource(props: DataVisNitroSourceProps) {
     viewRef.current._dvVarName !== varName
   ) {
     const sourceOpts = name ? { name } : {};
+    if (props.type === 'function' || props.type === 'data') registerFunctionSource();
     const source =
       props.type === 'http'
         ? new Source({ type, url: props.url }, undefined, undefined, sourceOpts)
+        : props.type === 'function' || props.type === 'data'
+        ? new Source(
+            {
+              type: 'function',
+              name,
+              fetch: () => fetchRows(latestRef.current),
+              rowId: (row: FunctionSourceRow) => {
+                const current = latestRef.current as RowSourceProps;
+                const rowId = current.rowId;
+                const id = typeof rowId === 'function' ? rowId(row) : rowId ? row[rowId] : undefined;
+                return id as string | number | null | undefined;
+              },
+            },
+            undefined,
+            undefined,
+            sourceOpts,
+          )
         : new Source(
             props.type === 'local' && props.varName
               ? { type, varName: props.varName }
@@ -225,6 +293,17 @@ function DataVisNitroSource(props: DataVisNitroSourceProps) {
 
     view.getData();
   }, [aggregates, groupBy]);
+
+  // New rows for a data source: re-run the view over them.
+  const data = props.type === 'data' ? props.data : undefined;
+  const fetchedDataRef = useRef(data);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || data === undefined || fetchedDataRef.current === data) return;
+    fetchedDataRef.current = data;
+    if (typeof view.refresh === 'function') view.refresh();
+    else view.getData();
+  }, [data]);
 
   return (
     <DataVisNitroContext.Provider value={viewRef.current}>

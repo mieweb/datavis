@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Prefs } from 'datavis-ace';
 
 import { DataGrid } from '../components/DataGrid';
+import { DataVisNitroGrid, DataVisNitroSource } from '../components/DataVisNitro';
 import type { GridMode } from '../components/DataGrid';
 import { DetailSlider } from '../components/DetailSlider';
 import { TableRenderer } from '../components/table/TableRenderer';
@@ -310,7 +311,8 @@ type HarnessScenario =
   | 'sticky-container'
   | 'checkbox'
   | 'grid-ux'
-  | 'editing';
+  | 'editing'
+  | 'data-source';
 
 interface HarnessConfig {
   id: string;
@@ -352,6 +354,7 @@ function getScenarioFromSearch(): HarnessScenario {
     || scenario === 'checkbox'
     || scenario === 'grid-ux'
     || scenario === 'editing'
+    || scenario === 'data-source'
   ) {
     return scenario;
   }
@@ -1045,6 +1048,71 @@ function HarnessGrid({
 // Sticky header test scenarios
 // ───────────────────────────────────────────────────────────
 
+/**
+ * DataVisNitroSource with rows handed over directly (`?source=data`, the
+ * default) or from a fetch callback (`?source=function`), keyed by `empId`
+ * (`?rowId=none` keys rows by position, as a local source does).
+ */
+function DataSourceScenario() {
+  const params = new URLSearchParams(window.location.search);
+  const kind = params.get('source') === 'function' ? 'function' : 'data';
+  const rowId = params.get('rowId') === 'none' ? undefined : 'empId';
+  const count = Number(params.get('rows')) || SIMPLE_DATA.length;
+  const [rows, setRows] = useState(() =>
+    Array.from({ length: count }, (_, i) => {
+      const row = SIMPLE_DATA[i % SIMPLE_DATA.length];
+      return i < SIMPLE_DATA.length ? { ...row } : { ...row, empId: i + 1, name: `${row.name} ${i + 1}` };
+    }),
+  );
+  const rowsRef = useRef(rows);
+  const [fetches, setFetches] = useState(0);
+  const gridRef = useRef<DataGridHandle>(null);
+  const fetch = async () => {
+    setFetches((n) => n + 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return rowsRef.current;
+  };
+  const update = (next: typeof rows) => {
+    rowsRef.current = next;
+    setRows(next);
+    if (kind === 'function') gridRef.current?.refresh();
+  };
+  const grid = (
+    <DataVisNitroGrid
+      ref={gridRef}
+      title="Data Source Grid"
+      columns={SIMPLE_COLUMNS}
+      height="300px"
+      features={{ rowSelection: 'checkbox' }}
+    />
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-100 p-6" data-testid="data-source-scenario">
+      <div className="mb-2 flex gap-2">
+        <button type="button" onClick={() => update([...rows].reverse())}>Reverse rows</button>
+        <button
+          type="button"
+          onClick={() => update(rows.map((row) => (row.name === 'Bob Smith' ? { ...row, name: 'Robert Smith' } : row)))}
+        >
+          Rename Bob
+        </button>
+        <button type="button" onClick={() => update(rows.slice(1))}>Remove first row</button>
+        <span data-testid="fetch-count">{fetches}</span>
+      </div>
+      {kind === 'function' ? (
+        <DataVisNitroSource type="function" fetch={fetch} rowId={rowId} name="Harness function source">
+          {grid}
+        </DataVisNitroSource>
+      ) : (
+        <DataVisNitroSource type="data" data={rows} rowId={rowId} name="Harness data source">
+          {grid}
+        </DataVisNitroSource>
+      )}
+    </div>
+  );
+}
+
 function StickyViewportScenario() {
   const data = useMemo(() => generateLedgerData(200), []);
   const view = useMemo(() => createMockView(data, LEDGER_COLUMNS), [data]);
@@ -1191,6 +1259,7 @@ export function E2EHarnessApp() {
   if (scenario === 'sticky-viewport') return <StickyViewportScenario />;
   if (scenario === 'sticky-container') return <StickyContainerScenario />;
   if (scenario === 'row-customization') return <RowCustomizationScenario />;
+  if (scenario === 'data-source') return <DataSourceScenario />;
 
   if (scenario === 'multi-grid') {
     return (

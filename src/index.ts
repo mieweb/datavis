@@ -51,6 +51,11 @@ export {
   type RelativeDateOptions,
   type WeekStartDay,
   type DateRange,
+  type FunctionSourceFieldType,
+  type FunctionSourceResult,
+  type FunctionSourceRow,
+  type FunctionSourceRowId,
+  type FunctionSourceSpec,
 } from './adapters';
 
 // Perspective persistence (pluggable stores, sharing, PHI-safe saves)
