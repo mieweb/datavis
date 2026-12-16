@@ -32,8 +32,8 @@ test.describe('Legacy Scenario Ports', () => {
     await expect(page.getByTestId('chart-bar-Engineering')).toHaveAttribute('title', 'Engineering: 3');
   });
 
-  test('large dataset: shows 100 rows initially, loads 100 more on scroll, and shows all rows from the toolbar', async ({ page }) => {
-    await page.goto('/?e2e=large');
+  test('large dataset without virtualization: shows 100 rows initially, loads 100 more on scroll, and shows all rows from the toolbar', async ({ page }) => {
+    await page.goto('/?e2e=large&virtualize=false');
 
     const footer = page.locator('.wcdv-plain-table .wcdv-table-footer');
     const scrollContainer = page.getByTestId('plain-table-scroll');

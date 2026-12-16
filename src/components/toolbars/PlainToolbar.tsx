@@ -33,18 +33,22 @@ export function PlainToolbar({
 
   return (
     <>
-      {/* Show All Rows */}
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={handleShowAllRows}
-        aria-label={t('GRID_TOOLBAR.PLAIN.SHOW_ALL_ROWS')}
-      >
-        {t('GRID_TOOLBAR.PLAIN.SHOW_ALL_ROWS') || 'Show All Rows'}
-      </Button>
+      {/* Show All Rows (not offered when the table virtualizes its rows) */}
+      {onShowAllRows && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleShowAllRows}
+            aria-label={t('GRID_TOOLBAR.PLAIN.SHOW_ALL_ROWS')}
+          >
+            {t('GRID_TOOLBAR.PLAIN.SHOW_ALL_ROWS') || 'Show All Rows'}
+          </Button>
 
-      {/* Separator */}
-      <div className="w-px h-5 bg-muted mx-1" role="separator" />
+          {/* Separator */}
+          <div className="w-px h-5 bg-muted mx-1" role="separator" />
+        </>
+      )}
 
       {/* Columns */}
       <Tooltip content={t('GRID_TOOLBAR.PLAIN.COLUMNS') || 'Columns'}>

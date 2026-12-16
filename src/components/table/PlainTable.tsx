@@ -12,7 +12,7 @@
  * - Sort icons + click-to-sort
  * - Keyboard grid navigation (see useGridNavigation)
  * - Row selection (click, shift-click)
- * - Show more / limit
+ * - Row virtualization, or show more / limit
  * - Zebra striping
  * - Wrapped vs clipped row mode
  */
@@ -32,7 +32,14 @@ import type {
 import { findSort } from './types';
 import { useRowSelection } from './useRowSelection';
 import { useColumnResize } from './useColumnResize';
-import { GRID_FILTER_TRIGGER_ATTR, useGridNavigation } from './useGridNavigation';
+import {
+  GRID_FILTER_TRIGGER_ATTR,
+  GRID_SPACER_ATTR,
+  keyToMove,
+  updateScrollMargins,
+  useGridNavigation,
+} from './useGridNavigation';
+import { useRowVirtualizer } from './useRowVirtualizer';
 import { useIsConstrained } from './useAutoHeight';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { useFilterContext } from '../filters/FilterContext';
@@ -427,6 +434,7 @@ export function PlainTable({
   onHeaderContextMenu,
   onShowMore,
   onShowAll,
+  rowScrollerRef,
   onSelectionChange,
   initialSelectedRows,
   selectedRows,
@@ -519,8 +527,10 @@ export function PlainTable({
   const expandedVisibleCount = hasDetailRows
     ? rows.reduce((n, r) => n + (expandedDetailRows.has(r.rowNum) ? 1 : 0), 0)
     : 0;
-  // The empty-state message occupies one body row.
-  const bodyRowCount = rows.length === 0 ? 1 : (totalRows ?? rows.length) + expandedVisibleCount;
+  // The empty-state message occupies one body row. A total below the rows
+  // shown is stale (DataVisNitro can report 0), so the rows win.
+  const bodyRowCount =
+    rows.length === 0 ? 1 : Math.max(totalRows ?? 0, rows.length) + expandedVisibleCount;
   const footerRowCount = aggregateFooterRowCount(aggregates);
   const ariaRowCount = 1 + bodyRowCount + footerRowCount;
 
@@ -816,6 +826,133 @@ export function PlainTable({
     const value = (cell.parentElement as HTMLTableRowElement | null)?.dataset.rowNum;
     return value === undefined ? null : Number(value);
   };
+
+  // ── Row virtualization ────────────────────────
+  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  const indexByRowNum = useMemo(() => new Map(rows.map((r, i) => [r.rowNum, i])), [rows]);
+  /** The row holding keyboard focus, kept rendered while scrolled away. */
+  const [focusedRowNum, setFocusedRowNum] = useState<number | null>(null);
+  const keepIndexes = [selection.activeRow, editing.editing?.rowNum, focusedRowNum]
+    .map((rowNum) => (rowNum == null ? undefined : indexByRowNum.get(rowNum)))
+    .filter((index): index is number => index !== undefined);
+  const rowKeyAt = useCallback((index: number) => {
+    const row = rowsRef.current[index];
+    return row ? (row.rowId ?? row.rowNum) : index;
+  }, []);
+  const rowWindow = useRowVirtualizer({
+    enabled: features.virtualize === true && rows.length > 0,
+    count: rows.length,
+    scrollRef: scrollContainerRef,
+    bodyRef: tbodyRef,
+    constrained: isConstrained,
+    keepIndexes,
+    getItemKey: rowKeyAt,
+  });
+  const rowWindowRef = useRef(rowWindow);
+  rowWindowRef.current = rowWindow;
+  const virtualized = rowWindow !== null;
+  useEffect(() => {
+    if (!rowScrollerRef) return undefined;
+    rowScrollerRef.current = virtualized
+      ? (index, align) => rowWindowRef.current?.scrollToIndex(index, align)
+      : null;
+    return () => {
+      rowScrollerRef.current = null;
+    };
+  }, [rowScrollerRef, virtualized]);
+  // A row's measured height includes its detail row.
+  useLayoutEffect(() => {
+    rowWindowRef.current?.remeasure();
+  }, [expandedDetailRows]);
+
+  /** A cell to focus once its row renders (keyboard moves to rows off screen). */
+  const pendingFocusRef = useRef<{ rowNum: number; cellIndex: number; reveal: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const pending = pendingFocusRef.current;
+    const table = gridRef.current;
+    if (!pending || !table) return;
+    const cell = table.querySelector<HTMLTableRowElement>(
+      `tbody > tr[data-row-num="${pending.rowNum}"]`,
+    )?.cells[pending.cellIndex];
+    if (!cell) return;
+    pendingFocusRef.current = null;
+    if (!cell.hasAttribute('tabindex')) cell.tabIndex = -1;
+    cell.focus({ preventScroll: true });
+    if (pending.reveal) {
+      updateScrollMargins(table);
+      cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  });
+
+  /** Make a row reached by the keyboard the active (and, outside checkbox mode, selected) row. */
+  const selectNavigatedRow = (rowNum: number, extend: boolean) =>
+    setSelection(
+      checkboxSelection
+        ? { ...selection, activeRow: rowNum }
+        : {
+            ...selection,
+            activeRow: rowNum,
+            selectedRows: extend ? new Set([...selection.selectedRows, rowNum]) : new Set([rowNum]),
+          },
+    );
+
+  /**
+   * Up / Down / PageUp / PageDown / Ctrl+End to a data row that isn't
+   * rendered, or isn't next in the DOM; the header and footer sit just before
+   * the first row and after the last. Moves the DOM grid can make itself
+   * (to adjacent rows, detail rows, the header or footer) are left to it.
+   */
+  const moveToVirtualRow = (event: React.KeyboardEvent, cell: HTMLTableCellElement) => {
+    const table = gridRef.current;
+    if (!rowWindow || !table) return false;
+    const tr = cell.parentElement as HTMLTableRowElement;
+    const section = tr.parentElement?.tagName;
+    const rowNum = rowNumOf(cell);
+    const from =
+      section === 'THEAD' ? -1
+      : section === 'TFOOT' ? rows.length
+      : rowNum === null ? undefined
+      : indexByRowNum.get(rowNum);
+    if (from === undefined) return false;
+    const move = keyToMove(event, getComputedStyle(table).direction === 'rtl');
+    let target: number;
+    switch (move) {
+      case 'down':
+      case 'up': {
+        const body = table.tBodies[0];
+        const adjacent = move === 'down'
+          ? (tr.nextElementSibling ?? (section === 'THEAD' ? body?.firstElementChild : null))
+          : (tr.previousElementSibling ?? (section === 'TFOOT' ? body?.lastElementChild : null));
+        if (adjacent && !adjacent.hasAttribute(GRID_SPACER_ATTR)) return false;
+        target = from + (move === 'down' ? 1 : -1);
+        break;
+      }
+      case 'pageDown':
+        target = Math.min(from + rowWindow.pageSize(), rows.length - 1);
+        break;
+      case 'pageUp':
+        target = Math.max(from - rowWindow.pageSize(), 0);
+        break;
+      case 'gridEnd':
+        if (table.tFoot) return false;
+        target = rows.length - 1;
+        break;
+      default:
+        return false;
+    }
+    if (target < 0 || target >= rows.length || target === from) return false;
+    event.preventDefault();
+    const targetRowNum = rows[target].rowNum;
+    pendingFocusRef.current = {
+      rowNum: targetRowNum,
+      cellIndex: move === 'gridEnd' ? tr.cells.length - 1 : cell.cellIndex,
+      reveal: move === 'gridEnd',
+    };
+    selectNavigatedRow(targetRowNum, event.shiftKey);
+    rowWindow.scrollToIndex(target, 'auto');
+    return true;
+  };
+
   const gridNavProps = useGridNavigation(gridRef, {
     enabled: features.keyboardNav !== false,
     onCellKeyDown: (event, cell) => {
@@ -865,6 +1002,7 @@ export function PlainTable({
         toggleRow(rowNum);
         return true;
       }
+      if (moveToVirtualRow(event, cell)) return true;
       return false;
     },
     // Moving to another data row makes it the active (and, outside checkbox
@@ -872,17 +1010,7 @@ export function PlainTable({
     onCellNavigate: (cell, previous, event) => {
       const rowNum = rowNumOf(cell);
       if (rowNum === null || rowNum === rowNumOf(previous)) return;
-      setSelection(
-        checkboxSelection
-          ? { ...selection, activeRow: rowNum }
-          : {
-              ...selection,
-              activeRow: rowNum,
-              selectedRows: event.shiftKey
-                ? new Set([...selection.selectedRows, rowNum])
-                : new Set([rowNum]),
-            },
-      );
+      selectNavigatedRow(rowNum, event.shiftKey);
     },
   });
 
@@ -1147,6 +1275,13 @@ export function PlainTable({
     [formatCell, locale, dateFormats, globalSearchQuery, editing.valueOf],
   );
 
+  /** Stands in for rows a virtualized table hasn't rendered. */
+  const spacerRow = (height: number, key?: string) => (
+    <tr key={key} aria-hidden="true" className="wcdv-spacer-tr" {...{ [GRID_SPACER_ATTR]: '' }}>
+      <td colSpan={visibleColumns.length + leadingCells} style={{ height, padding: 0, border: 0 }} />
+    </tr>
+  );
+
   // ── Cell alignment ────────────────────────────
   const getCellAlign = useCallback((col: TableColumn): string => {
     if (col.align) return `text-${col.align}`;
@@ -1181,6 +1316,12 @@ export function PlainTable({
             aria-colcount={visibleColumns.length + leadingCells}
             aria-rowcount={ariaRowCount}
             {...gridNavProps}
+            onFocus={(event) => {
+              gridNavProps.onFocus?.(event);
+              if (!virtualized) return;
+              const focusedRow = (event.target as Element).closest('tr[data-row-num]');
+              setFocusedRowNum(focusedRow ? Number(focusedRow.getAttribute('data-row-num')) : null);
+            }}
           >
             <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.PLAIN.ROW_MODE') }) || 'Data table: Plain'}</caption>
             {/* ── Header ── */}
@@ -1276,7 +1417,7 @@ export function PlainTable({
             </thead>
 
             {/* ── Body ── */}
-            <tbody>
+            <tbody ref={tbodyRef}>
               {rows.length === 0 ? (
                 <tr aria-rowindex={2}>
                   {emptyState !== undefined ? (
@@ -1293,7 +1434,9 @@ export function PlainTable({
                   )}
                 </tr>
               ) : (
-                rows.map((row, rowIdx) => {
+                <>
+                {(rowWindow?.items ?? rows.map((_, index) => ({ index, gapBefore: 0 }))).map(({ index: rowIdx, gapBefore }) => {
+                  const row = rows[rowIdx];
                   const isActive = selection.activeRow === row.rowNum;
                   const isSelected = selection.selectedRows.has(row.rowNum);
                   const isExpanded = hasDetailRows && expandedDetailRows.has(row.rowNum);
@@ -1304,7 +1447,10 @@ export function PlainTable({
 
                   return (
                     <Fragment key={row.rowId ?? row.rowNum}>
+                    {gapBefore > 0 && spacerRow(gapBefore)}
                     <tr
+                      ref={rowWindow?.measureRow}
+                      data-index={rowWindow ? rowIdx : undefined}
                       data-row-num={row.rowNum}
                       className={`wcdv-tr border-b border-border transition-colors
                         ${zebraClass}
@@ -1430,7 +1576,9 @@ export function PlainTable({
                     )}
                     </Fragment>
                   );
-                })
+                })}
+                {rowWindow && rowWindow.gapAfter > 0 && spacerRow(rowWindow.gapAfter, 'wcdv-spacer-end')}
+                </>
               )}
             </tbody>
 

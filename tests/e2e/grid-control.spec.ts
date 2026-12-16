@@ -162,7 +162,7 @@ test.describe('Grid control from page code', () => {
   });
 
   test('scrollToRow reveals rows beyond the show-more limit and returns to the top', async ({ page }) => {
-    await gotoHarness(page, 'large');
+    await gotoHarness(page, 'large', { virtualize: 'false' });
     const rows = page.locator('.wcdv-plain-table tbody tr[data-row-num]');
     await expect(rows).toHaveCount(100);
 

@@ -39,6 +39,7 @@ export default defineConfig({
         /^use-sync-external-store\//,
         'lucide-react',
         /^@mieweb\/ui/,
+        /^@tanstack\/react-virtual/,
       ],
       output: {
         globals: {

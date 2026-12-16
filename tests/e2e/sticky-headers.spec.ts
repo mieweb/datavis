@@ -83,7 +83,9 @@ test.describe('Sticky Headers — Viewport Mode', () => {
     expect(hasShadow).toBe(false);
   });
 
-  test('auto-show-more loads rows when scrolling to bottom', async ({ page }) => {
+  test('auto-show-more loads rows when scrolling to bottom (virtualization off)', async ({ page }) => {
+    await page.goto('/?e2e=sticky-viewport&virtualize=false');
+    await page.waitForSelector('tbody tr', { timeout: 10000 });
     const initialRowCount = await page.evaluate(() =>
       document.querySelectorAll('tbody tr').length,
     );

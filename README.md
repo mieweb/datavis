@@ -178,7 +178,7 @@ The feature is intentionally visual-only and plain-mode-only. It is hidden and c
 | Component | Description |
 |-----------|-------------|
 | `TableRenderer` | Selects sub-renderer based on data mode (plain / group-detail / group-summary / pivot) |
-| `PlainTable` | Flat table with column resize, reorder, sticky headers, context menu, sort, keyboard nav, row selection, zebra striping |
+| `PlainTable` | Flat table with column resize, reorder, sticky headers, context menu, sort, keyboard nav, row selection, zebra striping, row virtualization |
 | `GroupDetailTable` | Grouped view with collapsible headers, per-group aggregates, two-row sub-column headers |
 | `GroupSummaryTable` | One-row-per-group summary with aggregate values |
 | `PivotTable` | Pivot matrix of row-values × column-values with aggregate cells |
@@ -205,6 +205,15 @@ Every table renderer implements the [WAI-ARIA grid pattern](https://www.w3.org/W
 | Tab / Shift+Tab | Leave the grid |
 
 Moving to another row in the plain table makes it the active row and selects it (Shift extends the selection; checkbox mode only moves the active row).
+
+#### Row virtualization
+
+A plain table with more rows than one "Show More" batch (`limit.limit`, 100 by default) renders only the rows in or near the viewport, instead of adding rows in batches, so tens of thousands of rows scroll smoothly (`features.virtualize`: `'auto'` by default, `true` always, `false` keeps "Show More"). It uses [`@tanstack/react-virtual`](https://tanstack.com/virtual):
+
+- Spacer rows (`tr[data-wcdv-spacer]`, hidden from assistive technology and skipped by keyboard navigation) stand in for the rows that aren't rendered, so the scrollbar covers every row. `aria-rowcount` and each row's `aria-rowindex` stay absolute.
+- Rows are measured as they render, so wrapped rows and expanded detail rows can be any height. The table scrolls in its container when it has a fixed `height`, and with the page otherwise.
+- Arrow keys, PageUp/PageDown and Ctrl+Home/End reach rows that aren't rendered, and `scrollToRow` scrolls to any row. The active, focused and editing rows stay rendered while scrolled away.
+- The browser's own find (Ctrl+F) and printing only see the rendered rows; the grid's search filters every row.
 
 ### Dialogs
 

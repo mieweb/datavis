@@ -23,7 +23,8 @@ export interface GridToolbarProps {
   onAutoShowMoreChange: (checked: boolean) => void;
   onRowModeChange: (mode: 'wrapped' | 'clipped') => void;
   onRedraw: () => void;
-  onShowAllRows: () => void;
+  /** Omitted when the table virtualizes its rows (nothing to show more of). */
+  onShowAllRows?: () => void;
   onOpenColumnConfig?: () => void;
   onOpenTableOptions?: () => void;
   globalSearchQuery?: string;

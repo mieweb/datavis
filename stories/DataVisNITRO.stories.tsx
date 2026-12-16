@@ -116,6 +116,7 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 - **\`formatCell\` and \`renderCell\` return \`undefined\` for cells they don't handle** — those cells keep the default formatting and search highlighting.
 - **Cell tooltips, custom headers, column descriptions, \`emptyState\` and inline editing** apply to the plain table, not grouped or pivoted output.
 - Saved perspectives persist in \`localStorage\` only on trusted workstations; public kiosks keep them in memory until refresh.
+- **Large plain tables** render only the rows near the viewport (see Large Dataset); the browser's find (Ctrl+F) and printing only see rendered rows, while the grid's search filters every row. \`features.virtualize: false\` keeps "Show More".
 - Renders inline (no portal); the host controls height and scrolling.`,
       },
     },
@@ -1234,4 +1235,70 @@ export const InlineEditing: Story = {
     },
   },
   render: () => <InlineEditingDemo />,
+};
+
+const LARGE_ROW_COUNT = 20000;
+const LARGE_TYPE_INFO = [
+  { field: 'id', type: 'number' },
+  { field: 'company', type: 'string' },
+  { field: 'state', type: 'string' },
+  { field: 'employees', type: 'number' },
+  { field: 'created', type: 'date' },
+];
+const LARGE_STATES = ['IN', 'OH', 'MI', 'KY', 'IL', 'WI'];
+const LARGE_COLUMNS: TableColumn[] = [
+  { field: 'id', header: 'ID', width: 80 },
+  { field: 'company', header: 'Company' },
+  { field: 'state', header: 'State', width: 90 },
+  { field: 'employees', header: 'Employees', width: 120 },
+  { field: 'created', header: 'Created', width: 130 },
+];
+
+let largeSourceCount = 0;
+
+const LargeDatasetDemo = () => {
+  // Published before the first render: the source reads it when it mounts.
+  const [varName] = useState(() => {
+    const name = `__datavis_story_large_${++largeSourceCount}`;
+    const data = Array.from({ length: LARGE_ROW_COUNT }, (_, i) => ({
+      id: i + 1,
+      company: `Company ${String((i * 7919) % LARGE_ROW_COUNT).padStart(5, '0')}`,
+      state: LARGE_STATES[i % LARGE_STATES.length],
+      employees: (i * 31) % 5000,
+      created: new Date(Date.UTC(2020, 0, 1) + (i % 1500) * 86400000).toISOString().slice(0, 10),
+    }));
+    (window as unknown as Record<string, unknown>)[name] = { typeInfo: LARGE_TYPE_INFO, data };
+    return name;
+  });
+
+  useEffect(
+    () => () => {
+      delete (window as unknown as Record<string, unknown>)[varName];
+    },
+    [varName]
+  );
+
+  return (
+    <DataVisNitroSource type="local" varName={varName} name="Large dataset">
+      <DataVisNitroGrid
+        title="20,000 companies"
+        columns={LARGE_COLUMNS}
+        height="480px"
+        features={{ rowSelection: 'checkbox' }}
+      />
+    </DataVisNitroSource>
+  );
+};
+
+export const LargeDataset: Story = {
+  name: 'Large Dataset',
+  parameters: {
+    docs: {
+      description: {
+        story:
+          'Plain tables with more rows than one "Show More" batch (`limit.limit`, 100 by default) render only the rows in or near the viewport, so 20,000 rows scroll like 50. Spacer rows keep the scrollbar the full height, `aria-rowcount` and each row\'s `aria-rowindex` stay absolute, and rows are measured as they render, so wrapped rows and detail rows can be any height. Keyboard moves (arrows, PageUp/PageDown, Ctrl+Home/End) and `scrollToRow` reach rows that aren\'t rendered, and the focused or editing row stays rendered while scrolled away. Set `features.virtualize` to `false` to keep "Show More" instead. The browser\'s own find (Ctrl+F) and printing only see rendered rows; the grid\'s search filters every row.',
+      },
+    },
+  },
+  render: () => <LargeDatasetDemo />,
 };

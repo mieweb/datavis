@@ -80,8 +80,13 @@ function owningCell(table: HTMLTableElement, node: EventTarget | null): Cell | n
   return null;
 }
 
+/** Spacer rows stand in for rows a virtualized table hasn't rendered; they aren't grid rows. */
+export const GRID_SPACER_ATTR = 'data-wcdv-spacer';
+
 function buildGrid(table: HTMLTableElement): CellGrid<Cell> {
-  const rows = Array.from(table.rows, (row) => Array.from(row.cells));
+  const rows = Array.from(table.rows)
+    .filter((row) => !row.hasAttribute(GRID_SPACER_ATTR))
+    .map((row) => Array.from(row.cells));
   return layoutGrid(rows, (cell) => ({ colSpan: cell.colSpan, rowSpan: cell.rowSpan }));
 }
 
@@ -140,7 +145,7 @@ function dispatchMouse(target: Element, type: string, from: React.KeyboardEvent,
   );
 }
 
-function keyToMove(event: React.KeyboardEvent, rtl: boolean): GridMove | null {
+export function keyToMove(event: React.KeyboardEvent, rtl: boolean): GridMove | null {
   const ctrl = event.ctrlKey || event.metaKey;
   if (event.altKey) return null;
   switch (event.key) {

@@ -124,6 +124,8 @@ export interface TableRendererProps {
   onShowMore?: () => void;
   /** Show all rows */
   onShowAll?: () => void;
+  /** @internal See {@link BaseTableProps.rowScrollerRef}. */
+  rowScrollerRef?: BaseTableProps['rowScrollerRef'];
   /** Selection changed */
   onSelectionChange?: (selection: SelectionState) => void;
   /** Seed row selection on mount (stable row ids) */
@@ -176,6 +178,7 @@ export function TableRenderer({
   onHeaderContextMenu,
   onShowMore,
   onShowAll,
+  rowScrollerRef,
   onSelectionChange,
   initialSelectedRows,
   selectedRows,
@@ -406,6 +409,7 @@ export function TableRenderer({
           onHeaderContextMenu={onHeaderContextMenu}
           onShowMore={onShowMore}
           onShowAll={onShowAll}
+          rowScrollerRef={rowScrollerRef}
           onSelectionChange={onSelectionChange}
           initialSelectedRows={initialSelectedRows}
           selectedRows={selectedRows}

@@ -320,6 +320,12 @@ interface HarnessConfig {
   filters: ColumnFilterConfig[];
 }
 
+/** `?virtualize=true|false` overrides the default (`'auto'`) row virtualization. */
+function harnessVirtualize(): { virtualize?: boolean } {
+  const value = new URLSearchParams(window.location.search).get('virtualize');
+  return value === 'true' || value === 'false' ? { virtualize: value === 'true' } : {};
+}
+
 function getScenarioFromSearch(): HarnessScenario {
   const params = new URLSearchParams(window.location.search);
   const scenario = params.get('e2e');
@@ -454,7 +460,7 @@ function getScenarioConfig(scenario: HarnessScenario): HarnessConfig {
     return {
       id: 'grid-large',
       title: 'Large Harness Grid',
-      data: generateLedgerData(5000),
+      data: generateLedgerData(Number(new URLSearchParams(window.location.search).get('rows')) || 5000),
       columns: largeColumns,
       filters: LEDGER_FILTERS.filter((filter) => largeColumnFields.has(filter.field)),
     };
@@ -952,6 +958,16 @@ function HarnessGrid({
         onColumnStateChange={(state) => window.__wcdvEvents?.columnStates.push(state)}
         title={config.title}
         helpText={`E2E harness scenario: ${scenario}`}
+        height={new URLSearchParams(window.location.search).get('height') ?? undefined}
+        renderDetailRow={
+          new URLSearchParams(window.location.search).has('detail')
+            ? (row) => (
+                <div data-testid="harness-detail">
+                  Details for row {row.rowNum}: {JSON.stringify(row.data).slice(0, 160)}
+                </div>
+              )
+            : undefined
+        }
         mode={mode}
         showToolbar={true}
         showControls={true}
@@ -981,6 +997,7 @@ function HarnessGrid({
             keyboardNav: true,
             headerContextMenu: true,
             rowSelection: scenario === 'checkbox' ? 'checkbox' : true,
+            ...harnessVirtualize(),
           }}
           formatCell={scenario === 'grid-ux' ? gridUxFormatCell : formatCell}
           {...(scenario === 'editing'
@@ -991,6 +1008,7 @@ function HarnessGrid({
                   keyboardNav: true,
                   zebraStripe: true,
                   rowSelection: true,
+                  ...harnessVirtualize(),
                   editTrigger: new URLSearchParams(window.location.search).get('editTrigger') === 'click' ? 'click' as const : 'doubleClick' as const,
                 },
               }
@@ -1076,7 +1094,7 @@ function StickyViewportScenario() {
           viewData={viewData}
           columns={LEDGER_COLUMNS}
           totalRows={data.length}
-          features={{ stickyHeaders: true, columnResize: true, zebraStripe: true }}
+          features={{ stickyHeaders: true, columnResize: true, zebraStripe: true, ...harnessVirtualize() }}
         />
       </DataGrid>
     </div>
@@ -1133,7 +1151,7 @@ function StickyContainerScenario() {
             viewData={viewData}
             columns={LEDGER_COLUMNS}
             totalRows={data.length}
-            features={{ stickyHeaders: true, columnResize: true, zebraStripe: true }}
+            features={{ stickyHeaders: true, columnResize: true, zebraStripe: true, ...harnessVirtualize() }}
           />
         </DataGrid>
     </div>

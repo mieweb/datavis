@@ -257,7 +257,17 @@ export interface TableFeatures {
   rowContextMenu?: boolean;
   /** What starts editing an editable cell with the mouse (default `'doubleClick'`). */
   editTrigger?: 'click' | 'doubleClick';
+  /**
+   * Render only the plain table's rows in or near the viewport (row
+   * virtualization), instead of adding rows in "Show More" batches.
+   * `'auto'` (default) virtualizes when there are more rows than one batch
+   * (`limit.limit`, 100 by default); `false` keeps "Show More".
+   */
+  virtualize?: boolean | 'auto';
 }
+
+/** Scrolls a virtualized table's `index`-th row into view. */
+export type RowScroller = (index: number, align: 'start' | 'center' | 'end' | 'auto') => void;
 
 // ───────────────────────────────────────────────────────────
 // Cell formatter
@@ -427,6 +437,11 @@ export interface BaseTableProps {
   onShowMore?: () => void;
   /** Show all rows requested */
   onShowAll?: () => void;
+  /**
+   * @internal Set by a virtualized table so the grid's `scrollToRow` can
+   * reach rows it hasn't rendered.
+   */
+  rowScrollerRef?: React.MutableRefObject<RowScroller | null>;
   /** Selection changed */
   onSelectionChange?: (selection: SelectionState) => void;
   /** Custom className */

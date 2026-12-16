@@ -44,7 +44,7 @@ import { isAggregateEntryCommitted } from './controls/aggregate-utils';
 import { type ColumnFilterConfig, type FieldFilterSpec, type FilterSpec } from './filters/types';
 import { FilterContext, columnToFilterConfig, type FilterContextValue } from './filters/FilterContext';
 import { getStableRowId } from './table/row-identity';
-import type { TableColumn, TableRow, MultiSortSpec, RowData, SortDirection, SelectionState } from './table/types';
+import type { TableColumn, TableRow, MultiSortSpec, RowData, RowScroller, SortDirection, SelectionState } from './table/types';
 import { sameRowSet } from './table/useRowSelection';
 import { updateScrollMargins } from './table/useGridNavigation';
 import { clampColumnWidth, measureColumnWidth } from './table/column-autosize';
@@ -370,6 +370,13 @@ function toLegacySortSpec(sort: MultiSortSpec) {
     ? null
     : { vertical: sort.map((s) => ({ field: s.field, dir: s.direction.toUpperCase() })) };
 }
+
+const VIRTUAL_SCROLL_ALIGN: Record<ScrollAlign, Parameters<RowScroller>[1]> = {
+  top: 'start',
+  center: 'center',
+  bottom: 'end',
+  nearest: 'auto',
+};
 
 const SCROLL_BLOCK: Record<ScrollAlign, ScrollLogicalPosition> = {
   top: 'start',
@@ -826,6 +833,16 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     });
     return set;
   }, [children]);
+  const virtualizeSetting = useMemo<boolean | 'auto'>(() => {
+    let setting: boolean | 'auto' = 'auto';
+    Children.forEach(children, (child) => {
+      const value = isValidElement(child)
+        ? (child.props as Partial<TableRendererProps>).features?.virtualize
+        : undefined;
+      if (value !== undefined) setting = value;
+    });
+    return setting;
+  }, [children]);
 
   const [groupFnOpen, setGroupFnOpen] = useState(false);
   /** Which field the group function dialog is editing */
@@ -1188,10 +1205,22 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     setVisibleRowCount(rowBatchSize);
   }, [rowBatchSize, visuallyFilteredViewData]);
 
+  // Plain tables with more rows than one batch render only the rows on
+  // screen (virtualized) instead of growing in "Show More" batches.
+  const plainRowCount =
+    visuallyFilteredViewData?.isPlain && Array.isArray(visuallyFilteredViewData.data)
+      ? visuallyFilteredViewData.data.length
+      : 0;
+  const virtualizeRows =
+    virtualizeSetting === true || (virtualizeSetting === 'auto' && plainRowCount > rowBatchSize);
   const limitedViewData = useMemo(
-    () => limitPlainViewData(visuallyFilteredViewData, visibleRowCount),
-    [visuallyFilteredViewData, visibleRowCount],
+    () =>
+      virtualizeRows
+        ? visuallyFilteredViewData
+        : limitPlainViewData(visuallyFilteredViewData, visibleRowCount),
+    [virtualizeRows, visuallyFilteredViewData, visibleRowCount],
   );
+  const rowScrollerRef = useRef<RowScroller | null>(null);
 
   /** Row numbers selected in the child table — lifted so the operations
    * palette can act on the selected rows' data. */
@@ -1295,6 +1324,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
             : {}),
           // Wrapped/clipped rows, from tableDef and the toolbar switch
           rowMode,
+          virtualize: virtualizeRows,
         },
         // Track selection so the operations palette receives the selected row
         // data — chained with any handler the consumer supplied. Only plain
@@ -1324,6 +1354,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         syntheticPivot,
         onShowMore: childProps.onShowMore ?? handleShowMoreRows,
         onShowAll: childProps.onShowAll ?? handleShowAllRows,
+        rowScrollerRef: childProps.rowScrollerRef ?? rowScrollerRef,
         onAggregateCellDoubleClick: (filters, event) => {
           handleAggregateCellDoubleClick(filters);
           childProps.onAggregateCellDoubleClick?.(filters, event);
@@ -1340,6 +1371,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
       rowMode,
       rowBatchSize,
       autoShowMore,
+      virtualizeRows,
       preserveChildViewData,
       effectiveTableDef,
       tableDefVersion,
@@ -1822,6 +1854,10 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         const { rowsById: rows, visibleRowCount: shown, rowBatchSize: batch } = latest();
         const total = rows.size;
         if (index < 0 || (total > 0 && index >= total)) return;
+        if (rowScrollerRef.current) {
+          rowScrollerRef.current(index, VIRTUAL_SCROLL_ALIGN[align]);
+          return;
+        }
         if (index >= shown) {
           pendingScrollRef.current = { index, align };
           setVisibleRowCount(Math.min(total, Math.ceil((index + 1) / batch) * batch));
@@ -1904,7 +1940,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
                 onAutoShowMoreChange={handleAutoShowMoreChange}
                 onRowModeChange={handleRowModeChange}
                 onRedraw={handleToolbarRedraw}
-                onShowAllRows={handleShowAllRows}
+                onShowAllRows={virtualizeRows ? undefined : handleShowAllRows}
                 onOpenColumnConfig={openColumnConfig}
                 onOpenTableOptions={openTableOpts}
                 globalSearchQuery={globalSearchQuery}
