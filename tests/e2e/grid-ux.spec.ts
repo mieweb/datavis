@@ -92,6 +92,7 @@ test.describe('Grid UX options', () => {
 
     await department.getByRole('button').first().click();
     await expect(department).toHaveAttribute('aria-sort', 'ascending');
+    await expect(department.getByRole('button').first()).toHaveAccessibleName('Department Sorted ascending');
   });
 
   test('a column description is the header tooltip and its accessible description', async ({ page }) => {
