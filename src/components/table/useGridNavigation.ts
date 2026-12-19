@@ -58,6 +58,12 @@ export interface UseGridNavigationOptions {
   onCellKeyDown?: (event: React.KeyboardEvent, cell: Cell) => boolean | void;
   /** Called after keyboard navigation moves focus to a different cell. */
   onCellNavigate?: (cell: Cell, previous: Cell, event: React.KeyboardEvent) => void;
+  /**
+   * A move landed on a column that isn't rendered (a column spacer, see
+   * GRID_COL_SPACER_ATTR) at the logical `position`. Return `true` once the
+   * renderer will render that column and focus its cell.
+   */
+  onColumnSpacer?: (spacer: Cell, position: GridPosition, from: Cell, event: React.KeyboardEvent) => boolean;
 }
 
 function isVisible(el: HTMLElement): boolean {
@@ -82,6 +88,36 @@ function owningCell(table: HTMLTableElement, node: EventTarget | null): Cell | n
 
 /** Spacer rows stand in for rows a virtualized table hasn't rendered; they aren't grid rows. */
 export const GRID_SPACER_ATTR = 'data-wcdv-spacer';
+
+/**
+ * Spacer cells stand in for columns a virtualized row hasn't rendered. They
+ * span those columns, so the grid's columns still line up, but can't be focused.
+ */
+export const GRID_COL_SPACER_ATTR = 'data-wcdv-col-spacer';
+
+function isColumnSpacer(cell: Cell | undefined): boolean {
+  return Boolean(cell?.hasAttribute(GRID_COL_SPACER_ATTR));
+}
+
+/** The logical column a cell starts at, counting the columns earlier cells span. */
+export function cellColumn(cell: Cell): number {
+  let col = 0;
+  for (let prev = cell.previousElementSibling; prev; prev = prev.previousElementSibling) {
+    col += (prev as Cell).colSpan || 1;
+  }
+  return col;
+}
+
+/** The cell of `row` covering logical column `col`. */
+export function rowCellAt(row: HTMLTableRowElement, col: number): Cell | null {
+  let start = 0;
+  for (const cell of Array.from(row.cells)) {
+    const end = start + (cell.colSpan || 1);
+    if (col < end) return cell;
+    start = end;
+  }
+  return null;
+}
 
 function buildGrid(table: HTMLTableElement): CellGrid<Cell> {
   const rows = Array.from(table.rows)
@@ -176,7 +212,7 @@ export function keyToMove(event: React.KeyboardEvent, rtl: boolean): GridMove | 
 
 export function useGridNavigation(
   tableRef: React.RefObject<HTMLTableElement | null>,
-  { enabled = true, onCellKeyDown, onCellNavigate }: UseGridNavigationOptions = {},
+  { enabled = true, onCellKeyDown, onCellNavigate, onColumnSpacer }: UseGridNavigationOptions = {},
 ) {
   const activeCellRef = useRef<Cell | null>(null);
   /** Logical position of the active cell; keeps the column through spanning cells. */
@@ -212,8 +248,9 @@ export function useGridNavigation(
     const grid = buildGrid(table);
     if (grid.length === 0) return;
     const row = Math.min(positionRef.current.row, grid.length - 1);
-    const next = cellAt(grid, { row, col: positionRef.current.col }) ?? cellAt(grid, { row: 0, col: 0 });
-    if (!next) return;
+    const atPosition = cellAt(grid, { row, col: positionRef.current.col });
+    const next = (isColumnSpacer(atPosition) ? undefined : atPosition) ?? cellAt(grid, { row: 0, col: 0 });
+    if (!next || isColumnSpacer(next)) return;
     activate(next);
     positionRef.current = { row, col: positionRef.current.col };
     const focusLost = !document.activeElement || document.activeElement === document.body;
@@ -269,6 +306,17 @@ export function useGridNavigation(
         if (!from) return;
         const pos = moveInGrid(grid, from, move, move === 'pageUp' || move === 'pageDown' ? pageSize(table, cell) : 1);
         const target = cellAt(grid, pos);
+        if (target && isColumnSpacer(target)) {
+          // The column next to (or at the end of) the row, not the first
+          // column the spacer covers.
+          const col =
+            move === 'left' ? from.col - 1
+            : move === 'rowEnd' || move === 'gridEnd' ? grid[pos.row].length - 1
+            : pos.col;
+          const position = { row: pos.row, col };
+          if (onColumnSpacer?.(target, position, cell, event)) positionRef.current = position;
+          return;
+        }
         if (target && target !== cell) {
           moveTo(table, target, pos);
           onCellNavigate?.(target, cell, event);
@@ -337,7 +385,7 @@ export function useGridNavigation(
         }
       }
     },
-    [tableRef, enabled, onCellKeyDown, onCellNavigate, moveTo],
+    [tableRef, enabled, onCellKeyDown, onCellNavigate, onColumnSpacer, moveTo],
   );
 
   // Clicking or tabbing into a cell (or a control inside it) makes it active,

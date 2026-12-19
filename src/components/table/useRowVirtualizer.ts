@@ -18,7 +18,7 @@ import {
 
 /** Starting row height before rows are measured (one line of text-sm, py-1, border). */
 const ESTIMATED_ROW_HEIGHT = 33;
-const OVERSCAN = 10;
+const OVERSCAN = 5;
 
 export type RowScrollAlign = 'start' | 'center' | 'end' | 'auto';
 
@@ -76,25 +76,37 @@ export function useRowVirtualizer({
   getItemKey,
 }: RowVirtualizerOptions): RowWindow | null {
   // Where rows start in the scroll area, and the sticky header / footer
-  // heights that scrolled-to rows must clear.
+  // heights that scrolled-to rows must clear. Measured when something that
+  // can move them resizes — not on every render, which would force a layout
+  // per scroll frame.
   const [layout, setLayout] = useState({ margin: 0, header: 0, footer: 0 });
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (!enabled || !body) return;
+    if (!enabled || !body) return undefined;
     const table = body.closest('table');
-    const next = {
-      margin: Math.round(bodyOffset(body, scrollRef.current, constrained)),
-      header: table?.tHead?.offsetHeight ?? 0,
-      footer: table?.tFoot?.offsetHeight ?? 0,
+    const measure = () => {
+      const next = {
+        margin: Math.round(bodyOffset(body, scrollRef.current, constrained)),
+        header: table?.tHead?.offsetHeight ?? 0,
+        footer: table?.tFoot?.offsetHeight ?? 0,
+      };
+      setLayout((prev) =>
+        Math.abs(next.margin - prev.margin) >= 1 || next.header !== prev.header || next.footer !== prev.footer
+          ? next
+          : prev,
+      );
     };
-    if (
-      Math.abs(next.margin - layout.margin) >= 1
-      || next.header !== layout.header
-      || next.footer !== layout.footer
-    ) {
-      setLayout(next);
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const el of [table, scrollRef.current, constrained ? null : document.body]) {
+      if (el) observer.observe(el);
     }
-  });
+    window.addEventListener('resize', measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [enabled, constrained, bodyRef, scrollRef]);
   const scrollMargin = layout.margin;
 
   const keepKey = keepIndexes.join(',');

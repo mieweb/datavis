@@ -65,7 +65,7 @@ export interface StopEditOptions {
   discardInvalid?: boolean;
 }
 
-type StopEdit = (cancel: boolean, options?: StopEditOptions) => boolean;
+export type StopEdit = (cancel: boolean, options?: StopEditOptions) => boolean;
 
 interface UseCellEditingOptions {
   rows: TableRow[];
@@ -206,15 +206,33 @@ export function useCellEditing({ rows, columns, onCellEdit, announce, getCell }:
       }
     }
     if (target) {
-      // The next cell's editor takes focus itself.
-      startEdit(target.row, target.column);
+      // The next cell's editor takes focus itself. The cell may be off
+      // screen (or only render now, in a virtualized table): bring it into view.
+      const next = target;
+      startEdit(next.row, next.column);
+      requestAnimationFrame(() =>
+        getCell(next.row.rowNum, next.column.field)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+      );
     } else if (refocus) {
-      // After React removes the editor, put focus back on the cell.
-      requestAnimationFrame(() => getCell(row.rowNum, column.field)?.focus());
+      // After React removes the editor, put focus back on the cell (which
+      // isn't focusable yet when the edit started from another cell's Tab).
+      requestAnimationFrame(() => {
+        const cell = getCell(row.rowNum, column.field);
+        if (!cell) return;
+        if (!cell.hasAttribute('tabindex')) cell.tabIndex = -1;
+        cell.focus();
+      });
     }
     return true;
   }, [announce, getCell, save, startEdit, valueOf, t]);
   stopEditRef.current = stopEdit;
+
+  // Stable until the saving / error state changes, so memoized rows re-render then.
+  const isSaving = useCallback(
+    (rowNum: number, field: string) => pending.get(cellKey(rowNum, field))?.saving === true,
+    [pending],
+  );
+  const errorOf = useCallback((rowNum: number, field: string) => errors.get(cellKey(rowNum, field)), [errors]);
 
   return {
     editing,
@@ -222,8 +240,8 @@ export function useCellEditing({ rows, columns, onCellEdit, announce, getCell }:
     stopEdit,
     reportValue,
     valueOf,
-    isSaving: (rowNum: number, field: string) => pending.get(cellKey(rowNum, field))?.saving === true,
-    errorOf: (rowNum: number, field: string) => errors.get(cellKey(rowNum, field)),
+    isSaving,
+    errorOf,
     hasPending: pending.size > 0,
   };
 }

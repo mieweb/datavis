@@ -116,7 +116,7 @@ The source owns the data lifecycle; the grid is presentational. Keep application
 - **\`formatCell\` and \`renderCell\` return \`undefined\` for cells they don't handle** — those cells keep the default formatting and search highlighting.
 - **Cell tooltips, custom headers, column descriptions, \`emptyState\` and inline editing** apply to the plain table, not grouped or pivoted output.
 - Saved perspectives persist in \`localStorage\` only on trusted workstations; public kiosks keep them in memory until refresh.
-- **Large plain tables** render only the rows near the viewport (see Large Dataset); the browser's find (Ctrl+F) and printing only see rendered rows, while the grid's search filters every row. \`features.virtualize: false\` keeps "Show More".
+- **Large plain tables** render only the rows near the viewport (see Large Dataset), and with clipped rows only the columns near it too; the browser's find (Ctrl+F) and printing only see rendered rows and columns, while the grid's search filters every row. \`features.virtualize: false\` keeps "Show More"; \`features.virtualizeColumns: false\` renders every column.
 - Renders inline (no portal); the host controls height and scrolling.`,
       },
     },
@@ -1296,7 +1296,7 @@ export const LargeDataset: Story = {
     docs: {
       description: {
         story:
-          'Plain tables with more rows than one "Show More" batch (`limit.limit`, 100 by default) render only the rows in or near the viewport, so 20,000 rows scroll like 50. Spacer rows keep the scrollbar the full height, `aria-rowcount` and each row\'s `aria-rowindex` stay absolute, and rows are measured as they render, so wrapped rows and detail rows can be any height. Keyboard moves (arrows, PageUp/PageDown, Ctrl+Home/End) and `scrollToRow` reach rows that aren\'t rendered, and the focused or editing row stays rendered while scrolled away. Set `features.virtualize` to `false` to keep "Show More" instead. The browser\'s own find (Ctrl+F) and printing only see rendered rows; the grid\'s search filters every row.',
+          'Plain tables with more rows than one "Show More" batch (`limit.limit`, 100 by default) render only the rows in or near the viewport, so 20,000 rows scroll like 50. Spacer rows keep the scrollbar the full height, `aria-rowcount` and each row\'s `aria-rowindex` stay absolute, and rows are measured as they render, so wrapped rows and detail rows can be any height. Keyboard moves (arrows, PageUp/PageDown, Ctrl+Home/End) and `scrollToRow` reach rows that aren\'t rendered, and the focused or editing row stays rendered while scrolled away. Set `features.virtualize` to `false` to keep "Show More" instead. With clipped rows (`rowMode: \'clipped\'`), only the columns in or near the horizontal viewport render too: the header renders every column and sets their widths, spacer cells span the rest, pinned, focused and editing columns stay rendered, and arrow keys and Home/End reach any column (`features.virtualizeColumns: false` renders every column). The browser\'s own find (Ctrl+F) and printing only see rendered rows and columns; the grid\'s search filters every row.',
       },
     },
   },

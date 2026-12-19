@@ -264,6 +264,12 @@ export interface TableFeatures {
    * (`limit.limit`, 100 by default); `false` keeps "Show More".
    */
   virtualize?: boolean | 'auto';
+  /**
+   * With virtualized rows that are clipped to one line (`rowMode:
+   * 'clipped'`), render only the columns in or near the horizontal
+   * viewport. On by default; `false` renders every column.
+   */
+  virtualizeColumns?: boolean;
 }
 
 /** Scrolls a virtualized table's `index`-th row into view. */
@@ -442,6 +448,12 @@ export interface BaseTableProps {
    * reach rows it hasn't rendered.
    */
   rowScrollerRef?: React.MutableRefObject<RowScroller | null>;
+  /**
+   * @internal Set by a table that renders only some columns: runs `measure`
+   * while every column is rendered, so the grid's `autoSizeColumns` can
+   * measure the columns scrolled out of view.
+   */
+  allColumnsRef?: React.MutableRefObject<((measure: () => void) => void) | null>;
   /** Selection changed */
   onSelectionChange?: (selection: SelectionState) => void;
   /** Custom className */

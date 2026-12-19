@@ -52,7 +52,15 @@ class FunctionSourceOrigin {
   /** Bumped by clearCachedData, so a fetch that was overtaken doesn't fill the cache. */
   private generation = 0;
 
-  constructor(private readonly spec: FunctionSourceSpec) {}
+  private readonly baseUserTypeInfo: Record<string, unknown> | undefined;
+
+  constructor(
+    private readonly spec: FunctionSourceSpec,
+    _userTypeInfo?: unknown,
+    private readonly source?: { userTypeInfo?: Record<string, unknown> },
+  ) {
+    this.baseUserTypeInfo = source?.userTypeInfo;
+  }
 
   private rowIdOf(row: FunctionSourceRow): string | undefined {
     const { rowId } = this.spec;
@@ -87,14 +95,22 @@ class FunctionSourceOrigin {
           const typeInfo = new OrdMap();
           for (const fti of Object.values(fieldTypeMap)) typeInfo.set(fti.field, fti);
           if (keyed) typeInfo.set('_rowId', { field: '_rowId', type: 'string' });
+          // The engine guesses a type for every string field unless the user
+          // set it. The caller's types and the row ids are kept as given (so
+          // ids like "0042" stay strings), which also skips scanning them.
+          if (this.source) {
+            const declared = fieldTypes
+              .filter((fti) => fti.type != null && fieldTypeMap[fti.field])
+              .map((fti) => [fti.field, { ...fieldTypeMap[fti.field] }]);
+            if (keyed) declared.push(['_rowId', { field: '_rowId', type: 'string' }]);
+            this.source.userTypeInfo = { ...this.baseUserTypeInfo, ...Object.fromEntries(declared) };
+          }
           // Copies, as the engine decodes values in place. Every row needs
           // the id field once one has it; a row without an id gets one that
           // can't match a caller's.
           const data = normalizeLocalSourceRows(rows as FunctionSourceRow[], fieldTypeMap);
-          this.cache = {
-            data: keyed ? data.map((row, index) => ({ ...row, _rowId: ids[index] ?? `\u0000row-${index}` })) : data,
-            typeInfo,
-          };
+          if (keyed) data.forEach((row, index) => { row._rowId = ids[index] ?? `\u0000row-${index}`; });
+          this.cache = { data, typeInfo };
         })
         .finally(() => {
           if (generation === this.generation) this.pending = null;

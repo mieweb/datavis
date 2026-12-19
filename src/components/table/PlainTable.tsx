@@ -18,6 +18,7 @@
  */
 
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, useId, Fragment } from 'react';
+import { flushSync } from 'react-dom';
 import { Button } from '@mieweb/ui/components/Button';
 import { Checkbox } from '@mieweb/ui/components/Checkbox';
 
@@ -33,13 +34,17 @@ import { findSort } from './types';
 import { useRowSelection } from './useRowSelection';
 import { useColumnResize } from './useColumnResize';
 import {
+  cellColumn,
+  GRID_COL_SPACER_ATTR,
   GRID_FILTER_TRIGGER_ATTR,
   GRID_SPACER_ATTR,
   keyToMove,
+  rowCellAt,
   updateScrollMargins,
   useGridNavigation,
 } from './useGridNavigation';
-import { useRowVirtualizer } from './useRowVirtualizer';
+import type { RowWindow } from './useRowVirtualizer';
+import { PlainTableBody } from './PlainTableBody';
 import { useIsConstrained } from './useAutoHeight';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { useFilterContext } from '../filters/FilterContext';
@@ -53,10 +58,11 @@ import { SortIndicator } from './SortIndicator';
 import { customCellContent, formatCellValue, formatAggregateNumber, DATE_FORMAT_PRESETS, type DateFormatPreset } from './format-cell';
 import { CellTooltipLayer, type CellTooltipController } from './CellTooltipLayer';
 import { clampColumnWidth, measureColumnWidth } from './column-autosize';
-import { CellEditorHost, isCellEditable, useCellEditing } from './useCellEditing';
+import { isCellEditable, useCellEditing } from './useCellEditing';
+import type { PlainTableRowContext } from './PlainTableRow';
 import { COLUMN_DRAG_MIME } from '../controls/column-drag';
 import { cellCopyText, copyToClipboard, rowsToTsv } from '../export-utils';
-import { cellMatchesGlobalSearch, splitHighlightedText } from '../global-search/search-utils';
+import { splitHighlightedText } from '../global-search/search-utils';
 
 // ───────────────────────────────────────────────────────────
 // Sort icon
@@ -435,6 +441,7 @@ export function PlainTable({
   onShowMore,
   onShowAll,
   rowScrollerRef,
+  allColumnsRef,
   onSelectionChange,
   initialSelectedRows,
   selectedRows,
@@ -828,7 +835,8 @@ export function PlainTable({
   };
 
   // ── Row virtualization ────────────────────────
-  const tbodyRef = useRef<HTMLTableSectionElement>(null);
+  // PlainTableBody owns the virtualizer (so scrolling only re-renders the
+  // body) and hands its controls back through rowWindowRef.
   const indexByRowNum = useMemo(() => new Map(rows.map((r, i) => [r.rowNum, i])), [rows]);
   /** The row holding keyboard focus, kept rendered while scrolled away. */
   const [focusedRowNum, setFocusedRowNum] = useState<number | null>(null);
@@ -839,18 +847,33 @@ export function PlainTable({
     const row = rowsRef.current[index];
     return row ? (row.rowId ?? row.rowNum) : index;
   }, []);
-  const rowWindow = useRowVirtualizer({
-    enabled: features.virtualize === true && rows.length > 0,
-    count: rows.length,
-    scrollRef: scrollContainerRef,
-    bodyRef: tbodyRef,
-    constrained: isConstrained,
-    keepIndexes,
-    getItemKey: rowKeyAt,
-  });
-  const rowWindowRef = useRef(rowWindow);
-  rowWindowRef.current = rowWindow;
-  const virtualized = rowWindow !== null;
+  const virtualized = features.virtualize === true && rows.length > 0;
+  // Columns too, when rows are one line: a wrapped row's height depends on
+  // every cell, so rendering only some would change it while scrolling.
+  /** Set while auto-sizing, which measures every column. */
+  const [renderAllColumns, setRenderAllColumns] = useState(false);
+  const columnsVirtualized =
+    virtualized && features.rowMode === 'clipped' && features.virtualizeColumns !== false && !renderAllColumns;
+  useEffect(() => {
+    if (!allColumnsRef) return undefined;
+    allColumnsRef.current = (measure) => {
+      flushSync(() => setRenderAllColumns(true));
+      try {
+        measure();
+      } finally {
+        setRenderAllColumns(false);
+      }
+    };
+    return () => {
+      allColumnsRef.current = null;
+    };
+  }, [allColumnsRef]);
+  /** The focused cell's data column, kept rendered while scrolled away. */
+  const [focusedCol, setFocusedCol] = useState<number | null>(null);
+  const editingCol = editing.editing ? visibleColumns.findIndex((c) => c.field === editing.editing?.field) : -1;
+  const keepColumns = [focusedCol, editingCol].filter((col): col is number => col !== null && col >= 0);
+  const columnsKey = visibleColumns.map((c) => c.field).join('\u0000');
+  const rowWindowRef = useRef<RowWindow | null>(null);
   useEffect(() => {
     if (!rowScrollerRef) return undefined;
     rowScrollerRef.current = virtualized
@@ -860,21 +883,23 @@ export function PlainTable({
       rowScrollerRef.current = null;
     };
   }, [rowScrollerRef, virtualized]);
-  // A row's measured height includes its detail row.
-  useLayoutEffect(() => {
-    rowWindowRef.current?.remeasure();
-  }, [expandedDetailRows]);
-
-  /** A cell to focus once its row renders (keyboard moves to rows off screen). */
-  const pendingFocusRef = useRef<{ rowNum: number; cellIndex: number; reveal: boolean } | null>(null);
+  /**
+   * A cell to focus once its row and column render (keyboard moves to rows or
+   * columns off screen); `col` is the logical column, counting leading cells.
+   */
+  const pendingFocusRef = useRef<{ rowNum: number; col: number; reveal: boolean } | null>(null);
   useLayoutEffect(() => {
     const pending = pendingFocusRef.current;
     const table = gridRef.current;
     if (!pending || !table) return;
-    const cell = table.querySelector<HTMLTableRowElement>(
-      `tbody > tr[data-row-num="${pending.rowNum}"]`,
-    )?.cells[pending.cellIndex];
+    const tr = table.querySelector<HTMLTableRowElement>(`tbody > tr[data-row-num="${pending.rowNum}"]`);
+    const cell = tr ? rowCellAt(tr, pending.col) : null;
     if (!cell) return;
+    if (cell.hasAttribute(GRID_COL_SPACER_ATTR)) {
+      // Render the column (as the focused one) first.
+      setFocusedCol(pending.col - leadingCells);
+      return;
+    }
     pendingFocusRef.current = null;
     if (!cell.hasAttribute('tabindex')) cell.tabIndex = -1;
     cell.focus({ preventScroll: true });
@@ -904,6 +929,7 @@ export function PlainTable({
    */
   const moveToVirtualRow = (event: React.KeyboardEvent, cell: HTMLTableCellElement) => {
     const table = gridRef.current;
+    const rowWindow = rowWindowRef.current;
     if (!rowWindow || !table) return false;
     const tr = cell.parentElement as HTMLTableRowElement;
     const section = tr.parentElement?.tagName;
@@ -945,7 +971,7 @@ export function PlainTable({
     const targetRowNum = rows[target].rowNum;
     pendingFocusRef.current = {
       rowNum: targetRowNum,
-      cellIndex: move === 'gridEnd' ? tr.cells.length - 1 : cell.cellIndex,
+      col: move === 'gridEnd' ? visibleColumns.length + leadingCells - 1 : cellColumn(cell),
       reveal: move === 'gridEnd',
     };
     selectNavigatedRow(targetRowNum, event.shiftKey);
@@ -1011,6 +1037,15 @@ export function PlainTable({
       const rowNum = rowNumOf(cell);
       if (rowNum === null || rowNum === rowNumOf(previous)) return;
       selectNavigatedRow(rowNum, event.shiftKey);
+    },
+    // A column that isn't rendered: render it, then focus its cell.
+    onColumnSpacer: (spacer, position, from, event) => {
+      const rowNum = rowNumOf(spacer);
+      if (rowNum === null) return false;
+      pendingFocusRef.current = { rowNum, col: position.col, reveal: true };
+      setFocusedCol(position.col - leadingCells);
+      if (rowNum !== rowNumOf(from)) selectNavigatedRow(rowNum, event.shiftKey);
+      return true;
     },
   });
 
@@ -1275,13 +1310,6 @@ export function PlainTable({
     [formatCell, locale, dateFormats, globalSearchQuery, editing.valueOf],
   );
 
-  /** Stands in for rows a virtualized table hasn't rendered. */
-  const spacerRow = (height: number, key?: string) => (
-    <tr key={key} aria-hidden="true" className="wcdv-spacer-tr" {...{ [GRID_SPACER_ATTR]: '' }}>
-      <td colSpan={visibleColumns.length + leadingCells} style={{ height, padding: 0, border: 0 }} />
-    </tr>
-  );
-
   // ── Cell alignment ────────────────────────────
   const getCellAlign = useCallback((col: TableColumn): string => {
     if (col.align) return `text-${col.align}`;
@@ -1296,6 +1324,77 @@ export function PlainTable({
     }
     return 'text-left';
   }, []);
+
+  // ── Body rows ─────────────────────────────────
+  // Rows are memoized: `rowCtx` only changes when something every row shows
+  // changes (columns, formatting, edit state), not when the table scrolls.
+  // Handlers go through a ref so they can stay stable.
+  const rowHandlersRef = useRef({
+    handleRowClick,
+    handleRowContextMenu,
+    onRowDoubleClick,
+    toggleDetailRow,
+    toggleRow,
+    startEdit: editing.startEdit,
+  });
+  rowHandlersRef.current = {
+    handleRowClick,
+    handleRowContextMenu,
+    onRowDoubleClick,
+    toggleDetailRow,
+    toggleRow,
+    startEdit: editing.startEdit,
+  };
+  const rowHandlers = useMemo(
+    () => ({
+      onRowClick: (row: TableRow, e: React.MouseEvent) => rowHandlersRef.current.handleRowClick(row, e),
+      onRowContextMenu: (row: TableRow, e: React.MouseEvent) => rowHandlersRef.current.handleRowContextMenu(row, e),
+      onRowDoubleClick: (row: TableRow, e: React.MouseEvent) => rowHandlersRef.current.onRowDoubleClick?.(row, e),
+      toggleDetailRow: (rowNum: number) => rowHandlersRef.current.toggleDetailRow(rowNum),
+      toggleRow: (rowNum: number) => rowHandlersRef.current.toggleRow(rowNum),
+      startEdit: (row: TableRow, column: TableColumn) => {
+        rowHandlersRef.current.startEdit(row, column);
+      },
+    }),
+    [],
+  );
+  const rowCtx = useMemo<PlainTableRowContext>(
+    () => ({
+      ...rowHandlers,
+      columns: visibleColumns,
+      pinStyles,
+      pinnedCount,
+      hasDetailRows,
+      checkboxSelection,
+      leadingCells,
+      clipped: features.rowMode === 'clipped',
+      zebra: features.zebraStripe !== false,
+      editTrigger,
+      globalSearchQuery,
+      locale,
+      dateFormats,
+      t,
+      renderCell,
+      getCellAlign,
+      getRowClassName,
+      getRowStyle,
+      renderDetailRow,
+      rowMenuEnabled,
+      hasRowDoubleClick: Boolean(onRowDoubleClick),
+      valueOf: editing.valueOf,
+      isSaving: editing.isSaving,
+      errorOf: editing.errorOf,
+      reportValue: editing.reportValue,
+      stopEdit: editing.stopEdit,
+    }),
+    [
+      rowHandlers, visibleColumns, pinStyles, pinnedCount, hasDetailRows, checkboxSelection,
+      leadingCells, features.rowMode, features.zebraStripe, editTrigger, globalSearchQuery, locale,
+      dateFormats, t, renderCell, getCellAlign, getRowClassName, getRowStyle, renderDetailRow,
+      rowMenuEnabled, onRowDoubleClick, editing.valueOf, editing.isSaving,
+      editing.errorOf, editing.reportValue, editing.stopEdit,
+    ],
+  );
 
   return (
     <div
@@ -1321,6 +1420,9 @@ export function PlainTable({
               if (!virtualized) return;
               const focusedRow = (event.target as Element).closest('tr[data-row-num]');
               setFocusedRowNum(focusedRow ? Number(focusedRow.getAttribute('data-row-num')) : null);
+              if (!columnsVirtualized) return;
+              const focusedCell = (event.target as Element).closest<HTMLTableCellElement>('td, th');
+              setFocusedCol(focusedCell ? cellColumn(focusedCell) - leadingCells : null);
             }}
           >
             <caption className="sr-only">{t('TABLE.CAPTION', { param0: t('GRID_TOOLBAR.PLAIN.ROW_MODE') }) || 'Data table: Plain'}</caption>
@@ -1417,8 +1519,8 @@ export function PlainTable({
             </thead>
 
             {/* ── Body ── */}
-            <tbody ref={tbodyRef}>
-              {rows.length === 0 ? (
+            {rows.length === 0 ? (
+              <tbody>
                 <tr aria-rowindex={2}>
                   {emptyState !== undefined ? (
                     <td className="wcdv-td-empty" colSpan={visibleColumns.length + leadingCells}>
@@ -1433,154 +1535,26 @@ export function PlainTable({
                     </td>
                   )}
                 </tr>
-              ) : (
-                <>
-                {(rowWindow?.items ?? rows.map((_, index) => ({ index, gapBefore: 0 }))).map(({ index: rowIdx, gapBefore }) => {
-                  const row = rows[rowIdx];
-                  const isActive = selection.activeRow === row.rowNum;
-                  const isSelected = selection.selectedRows.has(row.rowNum);
-                  const isExpanded = hasDetailRows && expandedDetailRows.has(row.rowNum);
-                  const zebraClass =
-                    features.zebraStripe !== false && rowIdx % 2 === 1
-                      ? 'wcdv-tr-zebra bg-muted/50'
-                      : '';
-
-                  return (
-                    <Fragment key={row.rowId ?? row.rowNum}>
-                    {gapBefore > 0 && spacerRow(gapBefore)}
-                    <tr
-                      ref={rowWindow?.measureRow}
-                      data-index={rowWindow ? rowIdx : undefined}
-                      data-row-num={row.rowNum}
-                      className={`wcdv-tr border-b border-border transition-colors
-                        ${zebraClass}
-                        ${isActive ? 'bg-primary-50 dark:bg-primary-900/30 ring-1 ring-inset ring-primary-200 dark:ring-primary-700' : ''}
-                        ${isSelected && !isActive ? 'bg-primary-50/50 dark:bg-primary-900/20' : ''}
-                        ${!isActive && !isSelected ? 'hover:bg-muted' : ''}
-                        ${getRowClassName?.(row) ?? ''}
-                      `}
-                      style={getRowStyle?.(row)}
-                      role="row"
-                      aria-rowindex={ariaRowIndexes[rowIdx]}
-                      aria-selected={isSelected}
-                      onClick={(e) => handleRowClick(row, e)}
-                      onContextMenu={rowMenuEnabled ? (e) => handleRowContextMenu(row, e) : undefined}
-                      onDoubleClick={
-                        onRowDoubleClick
-                          ? (e) => onRowDoubleClick(row, e)
-                          : undefined
-                      }
-                    >
-                      {hasDetailRows && (
-                        <td
-                          className="wcdv-td wcdv-td-detail-toggle w-9 border-r border-border px-1 py-1 text-center align-middle"
-                          role="gridcell"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <IconButton
-                            aria-expanded={isExpanded}
-                            aria-label={
-                              isExpanded
-                                ? (t('TABLE.COLLAPSE_DETAIL') || 'Collapse row details')
-                                : (t('TABLE.EXPAND_DETAIL') || 'Expand row details')
-                            }
-                            onClick={() => toggleDetailRow(row.rowNum)}
-                          >
-                            <DisclosureGlyphIcon className="h-4 w-4" expanded={isExpanded} />
-                          </IconButton>
-                        </td>
-                      )}
-                      {checkboxSelection && (
-                        <td
-                          className="wcdv-td wcdv-td-select w-9 border-r border-border px-2 py-1 text-center align-middle"
-                          role="gridcell"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <Checkbox
-                            aria-label={t('TABLE.SELECT_ROW') || 'Select row'}
-                            checked={isSelected}
-                            onChange={() => toggleRow(row.rowNum)}
-                          />
-                        </td>
-                      )}
-                      {visibleColumns.map((col, colIdx) => {
-                        const bodyPinStyle = pinStyles.get(col.field);
-                        const isLastPin = pinnedCount > 0 && colIdx === pinnedCount - 1;
-                        const cell = renderCell(row, col);
-                        const customCellMatches =
-                          cell.custom
-                          && cellMatchesGlobalSearch(row.data, col, globalSearchQuery, { locale, dateFormats });
-                        const editable = isCellEditable(col, row);
-                        const isEditing = editing.editing?.rowNum === row.rowNum && editing.editing.field === col.field;
-                        const saving = editable && editing.isSaving(row.rowNum, col.field);
-                        const editError = editable ? editing.errorOf(row.rowNum, col.field) : undefined;
-                        const startFromPointer = (e: React.MouseEvent) => {
-                          if (!editable || isEditing) return;
-                          e.stopPropagation();
-                          editing.startEdit(row, col);
-                        };
-                        return (
-                        <td
-                          key={col.field}
-                          data-field={col.field}
-                          className={`wcdv-td border-r border-border px-2 py-1 text-sm ${getCellAlign(col)} ${
-                            features.rowMode === 'clipped' && !isEditing
-                              ? 'truncate max-w-0'
-                              : ''
-                          } ${col.className ?? ''}${bodyPinStyle ? ' bg-card' : ''}${isLastPin ? ' wcdv-pin-separator' : ''}${customCellMatches ? ' wcdv-search-cell-match' : ''}${editable ? ' wcdv-td-editable' : ''}${isEditing ? ' wcdv-td-editing' : ''}${saving ? ' wcdv-td-saving' : ''}${editError ? ' wcdv-td-edit-error' : ''}`}
-                          style={{
-                            width: col.width,
-                            minWidth: col.minWidth ?? 50,
-                            maxWidth: col.maxWidth,
-                            ...bodyPinStyle,
-                          }}
-                          role="gridcell"
-                          aria-readonly={editable ? false : undefined}
-                          aria-busy={saving || undefined}
-                          aria-invalid={editError ? true : undefined}
-                          title={editError}
-                          onClick={editTrigger === 'click' ? startFromPointer : undefined}
-                          onDoubleClick={editTrigger === 'doubleClick' ? startFromPointer : undefined}
-                        >
-                          {isEditing ? (
-                            <CellEditorHost
-                              row={row}
-                              column={col}
-                              value={editing.valueOf(row, col.field)}
-                              eventKey={editing.editing!.eventKey}
-                              error={editing.editing!.error}
-                              onValueChange={editing.reportValue}
-                              onStop={editing.stopEdit}
-                            />
-                          ) : (
-                            cell.content
-                          )}
-                        </td>
-                        );
-                      })}
-                    </tr>
-                    {isExpanded && renderDetailRow && (
-                      <tr
-                        className="wcdv-detail-tr border-b border-border"
-                        role="row"
-                        aria-rowindex={ariaRowIndexes[rowIdx] + 1}
-                      >
-                        <td
-                          className="wcdv-detail-td bg-muted/50 px-3 py-2"
-                          colSpan={visibleColumns.length + leadingCells}
-                          role="gridcell"
-                        >
-                          {renderDetailRow(row)}
-                        </td>
-                      </tr>
-                    )}
-                    </Fragment>
-                  );
-                })}
-                {rowWindow && rowWindow.gapAfter > 0 && spacerRow(rowWindow.gapAfter, 'wcdv-spacer-end')}
-                </>
-              )}
-            </tbody>
+              </tbody>
+            ) : (
+              <PlainTableBody
+                rows={rows}
+                ctx={rowCtx}
+                virtualize={virtualized}
+                virtualizeColumns={columnsVirtualized}
+                keepColumns={keepColumns}
+                columnsKey={columnsKey}
+                scrollRef={scrollContainerRef}
+                constrained={isConstrained}
+                keepIndexes={keepIndexes}
+                getItemKey={rowKeyAt}
+                windowRef={rowWindowRef}
+                selection={selection}
+                expandedDetailRows={expandedDetailRows}
+                editingCell={editing.editing}
+                ariaRowIndexes={ariaRowIndexes}
+              />
+            )}
 
             {/* ── Aggregate footer ── */}
             {aggregates && Object.keys(aggregates).length > 0 && (

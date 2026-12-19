@@ -458,7 +458,8 @@ function getScenarioConfig(scenario: HarnessScenario): HarnessConfig {
     };
   }
   if (scenario === 'large') {
-    const largeColumns = LEDGER_COLUMNS.slice(0, 6);
+    // `?cols=all` gives every ledger column (a wide table).
+    const largeColumns = new URLSearchParams(window.location.search).get('cols') === 'all' ? LEDGER_COLUMNS : LEDGER_COLUMNS.slice(0, 6);
     const largeColumnFields = new Set(largeColumns.map((column) => column.field));
     return {
       id: 'grid-large',
@@ -938,7 +939,10 @@ function HarnessGrid({
     () => (
       scenario === 'allow-html' || scenario === 'format-strings'
         ? (value: unknown, _row: Record<string, unknown>, column: TableColumn) => renderScenarioCell(scenario, value, column) ?? value?.toString?.() ?? ''
-        : undefined
+        // `?cells=custom` renders every cell through a component, as host apps do.
+        : new URLSearchParams(window.location.search).get('cells') === 'custom'
+          ? (value: unknown) => <HarnessCell value={value} />
+          : undefined
     ),
     [scenario],
   );
@@ -1053,6 +1057,16 @@ function HarnessGrid({
  * default) or from a fetch callback (`?source=function`), keyed by `empId`
  * (`?rowId=none` keys rows by position, as a local source does).
  */
+/** A cell renderer with a little structure, standing in for host apps' cell components. */
+function HarnessCell({ value }: { value: unknown }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-primary-500" />
+      <span className="truncate">{value == null ? '' : String(value)}</span>
+    </span>
+  );
+}
+
 function DataSourceScenario() {
   const params = new URLSearchParams(window.location.search);
   const kind = params.get('source') === 'function' ? 'function' : 'data';

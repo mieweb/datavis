@@ -1011,14 +1011,17 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     [columnOrder, allColumns],
   );
 
+  // Built only while searching: formatting every cell of every row is the
+  // costliest step of a data update (each sort produces new rows).
+  const searching = globalSearchQuery.trim() !== '';
   const searchTextIndex = useMemo(() => {
-    if (!viewState.data?.isPlain || !Array.isArray(viewState.data.data)) return null;
+    if (!searching || !viewState.data?.isPlain || !Array.isArray(viewState.data.data)) return null;
     return createSearchTextIndex(
       viewState.data.data as Record<string, unknown>[],
       visibleSearchColumns,
       { locale, dateFormats },
     );
-  }, [viewState.data, visibleSearchColumns, locale, dateFormats]);
+  }, [searching, viewState.data, visibleSearchColumns, locale, dateFormats]);
 
   const visuallyFilteredViewData = useMemo(() => {
     const searched = filterPlainViewData(
@@ -1221,6 +1224,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
     [virtualizeRows, visuallyFilteredViewData, visibleRowCount],
   );
   const rowScrollerRef = useRef<RowScroller | null>(null);
+  const allColumnsRef = useRef<((measure: () => void) => void) | null>(null);
 
   /** Row numbers selected in the child table — lifted so the operations
    * palette can act on the selected rows' data. */
@@ -1355,6 +1359,7 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         onShowMore: childProps.onShowMore ?? handleShowMoreRows,
         onShowAll: childProps.onShowAll ?? handleShowAllRows,
         rowScrollerRef: childProps.rowScrollerRef ?? rowScrollerRef,
+        allColumnsRef: childProps.allColumnsRef ?? allColumnsRef,
         onAggregateCellDoubleClick: (filters, event) => {
           handleAggregateCellDoubleClick(filters);
           childProps.onAggregateCellDoubleClick?.(filters, event);
@@ -1840,13 +1845,18 @@ export const DataGrid = forwardRef<DataGridHandle, DataGridProps>(function DataG
         const { columnState: current, allColumns: columns } = latest();
         const targets = fields ? new Set(fields) : null;
         let changed = false;
-        const next = current.map((entry) => {
-          if (entry.hidden || (targets && !targets.has(entry.field))) return entry;
-          const measured = measureColumnWidth(table, entry.field);
-          if (measured === null) return entry;
-          changed = true;
-          const column = columns?.find((c) => c.field === entry.field) ?? {};
-          return { ...entry, width: clampColumnWidth(measured, column) };
+        let next = current;
+        // Columns scrolled out of view render only while measuring.
+        const renderAll = allColumnsRef.current ?? ((measure: () => void) => measure());
+        renderAll(() => {
+          next = current.map((entry) => {
+            if (entry.hidden || (targets && !targets.has(entry.field))) return entry;
+            const measured = measureColumnWidth(table, entry.field);
+            if (measured === null) return entry;
+            changed = true;
+            const column = columns?.find((c) => c.field === entry.field) ?? {};
+            return { ...entry, width: clampColumnWidth(measured, column) };
+          });
         });
         if (changed) commit(next);
       },

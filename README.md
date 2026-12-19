@@ -215,6 +215,12 @@ A plain table with more rows than one "Show More" batch (`limit.limit`, 100 by d
 - Arrow keys, PageUp/PageDown and Ctrl+Home/End reach rows that aren't rendered, and `scrollToRow` scrolls to any row. The active, focused and editing rows stay rendered while scrolled away.
 - The browser's own find (Ctrl+F) and printing only see the rendered rows; the grid's search filters every row.
 
+When rows are clipped to one line (`rowMode: 'clipped'`), a virtualized table also renders only the columns in or near the horizontal viewport (`features.virtualizeColumns`, on by default; `false` renders every column), so wide tables scroll as smoothly as narrow ones:
+
+- The header renders every column, so it alone sets the column widths; clipped cells don't size their column, so the widths don't change as columns render. Wrapped rows always render every column, because a row's height depends on all of its cells.
+- Spacer cells (`td[data-wcdv-col-spacer]`, hidden from assistive technology) span the columns that aren't rendered. Body cells then carry `aria-colindex`, and the table's `aria-colcount` counts every column.
+- Pinned columns always render. Arrow keys and Home/End reach columns that aren't rendered, and the focused and editing columns stay rendered while scrolled away.
+
 ### Dialogs
 
 | Component | Description |

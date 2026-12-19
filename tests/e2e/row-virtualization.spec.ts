@@ -156,3 +156,101 @@ test.describe('Row virtualization', () => {
     await expect(page.getByRole('button', { name: 'Show More' })).toBeVisible();
   });
 });
+
+/**
+ * Column virtualization: with clipped rows, body rows render only the columns
+ * in or near the horizontal viewport (`cols=all` gives the large scenario 33
+ * columns, txnId first and qtyOnHand last), with spacer cells for the rest.
+ */
+test.describe('Column virtualization', () => {
+  const COLUMNS = 33;
+  const firstRow = (page: Page) => bodyRows(page).first();
+
+  /** Rendered data cells of the first row, as aria-colindex, and any that don't line up with their header. */
+  function renderedColumns(page: Page) {
+    return firstRow(page).evaluate((tr: HTMLTableRowElement) => {
+      const headers = Array.from(tr.closest('table')!.tHead!.rows[0].cells);
+      const cells = Array.from(tr.querySelectorAll<HTMLTableCellElement>('td[data-field]'));
+      return {
+        indexes: cells.map((td) => Number(td.getAttribute('aria-colindex'))),
+        misaligned: cells.filter((td) => {
+          const cell = td.getBoundingClientRect();
+          const header = headers[Number(td.getAttribute('aria-colindex')) - 1].getBoundingClientRect();
+          return Math.abs(cell.left - header.left) > 1 || Math.abs(cell.width - header.width) > 1;
+        }).length,
+      };
+    });
+  }
+
+  test('clipped rows render only the columns in view, lined up with the header', async ({ page }) => {
+    await gotoLarge(page, { cols: 'all', rowMode: 'clipped' });
+
+    await expect(page.locator('.wcdv-plain-table thead tr th')).toHaveCount(COLUMNS);
+    let rendered = await renderedColumns(page);
+    expect(rendered.indexes[0]).toBe(1);
+    expect(rendered.indexes.length).toBeLessThan(COLUMNS);
+    expect(rendered.misaligned).toBe(0);
+    const spacer = firstRow(page).locator('td[data-wcdv-col-spacer]');
+    await expect(spacer).toHaveAttribute('aria-hidden', 'true');
+
+    await scroller(page).evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+    await expect(firstRow(page).locator('td[aria-colindex="33"]')).toHaveAttribute('data-field', 'qtyOnHand');
+    await expect(firstRow(page).locator('td[data-field="txnId"]')).toHaveCount(0);
+    rendered = await renderedColumns(page);
+    expect(rendered.misaligned).toBe(0);
+  });
+
+  test('keyboard moves reach columns that are not rendered', async ({ page }) => {
+    await gotoLarge(page, { cols: 'all', rowMode: 'clipped' });
+
+    await focusCell(page, 2, 'txnId');
+    await page.keyboard.press('End');
+    await expect.poll(() => focusedPosition(page)).toEqual({ row: 2, field: 'qtyOnHand' });
+    await expect(page.locator(':focus')).toBeInViewport();
+
+    await page.keyboard.press('Home');
+    await expect.poll(() => focusedPosition(page)).toEqual({ row: 2, field: 'txnId' });
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await page.locator(':focus').getAttribute('aria-colindex'))).toBe('21');
+    await expect(page.locator(':focus')).toBeInViewport();
+  });
+
+  test('right-to-left tables render the columns scrolled into view', async ({ page }) => {
+    await gotoLarge(page, { cols: 'all', rowMode: 'clipped' });
+    await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+    await expect(page.getByRole('grid')).toHaveCSS('direction', 'rtl');
+
+    // Scrolled to the inline end, which is on the left in right-to-left.
+    await scroller(page).evaluate((el) => { el.scrollLeft = -el.scrollWidth; });
+    await expect(firstRow(page).locator('td[aria-colindex="33"]')).toHaveCount(1);
+    const rendered = await renderedColumns(page);
+    expect(rendered.indexes).not.toContain(1);
+    expect(rendered.misaligned).toBe(0);
+  });
+
+  test('wrapped rows render every column', async ({ page }) => {
+    await gotoLarge(page, { cols: 'all' });
+    await expect(firstRow(page).locator('td[data-field]')).toHaveCount(COLUMNS);
+    await expect(page.locator('td[data-wcdv-col-spacer]')).toHaveCount(0);
+  });
+
+  test('autoSizeColumns measures columns that are not rendered', async ({ page }) => {
+    await gotoLarge(page, { cols: 'all', rowMode: 'clipped' });
+    const memo = firstRow(page).locator('td[data-field="memo"]');
+    const width = () =>
+      page.evaluate(() => window.__wcdvGrid!.getColumnState().find((c) => c.field === 'memo')?.width);
+    const autoSize = () => page.evaluate(() => window.__wcdvGrid!.autoSizeColumns(['memo']));
+
+    await expect(memo).toHaveCount(0);
+    await autoSize();
+    await expect.poll(width).toEqual(expect.any(Number));
+    const offScreen = await width();
+    await expect(memo).toHaveCount(0);
+
+    // Measured again once the column is in view, it gets the same width.
+    await page.locator('thead th[data-field="memo"]').evaluate((th) => th.scrollIntoView({ inline: 'center' }));
+    await expect(memo).toHaveCount(1);
+    await autoSize();
+    await expect.poll(width).toBe(offScreen);
+  });
+});
